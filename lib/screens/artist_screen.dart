@@ -27,16 +27,15 @@ class _ArtistScreenState extends State<ArtistScreen> {
         .from('songs')
         .select()
         .eq('artist', widget.artistName);
-    return data.map((map) => Song.fromMap(map)).toList();
+    final songs = data.map((map) => Song.fromMap(map)).toList();
+    // Mengurutkan lagu berdasarkan abjad judul
+    songs.sort((a, b) => a.title.compareTo(b.title));
+    return songs;
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.artistName),
-      ),
       body: FutureBuilder<List<Song>>(
         future: _artistSongsFuture,
         builder: (context, snapshot) {
@@ -47,32 +46,104 @@ class _ArtistScreenState extends State<ArtistScreen> {
             return Center(child: Text('Error: ${snapshot.error}'));
           }
           if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('Tidak ada lagu dari artis ini.'));
+            return Scaffold(
+                appBar: AppBar(title: Text(widget.artistName)),
+                body:
+                    const Center(child: Text('Tidak ada lagu dari artis ini.')));
           }
 
           final songs = snapshot.data!;
-          return ListView.builder(
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
-                  child: Image.network(
-                    song.coverArtUrl,
-                    width: 56,
-                    height: 56,
-                    fit: BoxFit.cover,
+          final theme = Theme.of(context);
+          // Menggunakan gambar sampul lagu pertama sebagai banner
+          final bannerImageUrl = songs.first.coverArtUrl;
+
+          return CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                expandedHeight: 250.0,
+                pinned: true,
+                flexibleSpace: FlexibleSpaceBar(
+                  title: Text(
+                    widget.artistName,
+                    style: const TextStyle(shadows: [
+                      Shadow(blurRadius: 8, color: Colors.black54)
+                    ]),
+                  ),
+                  background: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        bannerImageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            Container(color: Colors.grey),
+                      ),
+                      // Gradient agar teks lebih mudah dibaca
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black87,
+                            ],
+                            stops: [0.5, 1.0],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                title: Text(song.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(song.artist),
-                onTap: () {
-                  Provider.of<SongProvider>(context, listen: false).playSong(songs, index);
-                },
-              );
-            },
+              ),
+              // Tombol Putar Semua
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Provider.of<SongProvider>(context, listen: false)
+                          .playSong(songs, 0);
+                    },
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Putar Semua'),
+                    style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        textStyle:
+                            const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ),
+              // Daftar lagu
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final song = songs[index];
+                    return ListTile(
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                      leading: SizedBox(
+                        width: 40,
+                        child: Center(
+                          child: Text(
+                            '${index + 1}',
+                            style: TextStyle(
+                                color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ),
+                      title: Text(song.title,
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      onTap: () {
+                        Provider.of<SongProvider>(context, listen: false)
+                            .playSong(songs, index);
+                      },
+                    );
+                  },
+                  childCount: songs.length,
+                ),
+              ),
+            ],
           );
         },
       ),

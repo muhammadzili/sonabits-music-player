@@ -77,7 +77,7 @@ class PlaylistProvider with ChangeNotifier {
     }
   }
 
-  // --- FUNGSI BARU: Menghapus lagu dari playlist ---
+  // Menghapus lagu dari playlist
   Future<void> removeSongFromPlaylist(String songId, String playlistId) async {
      final playlistIndex = _playlists.indexWhere((p) => p.id == playlistId);
     if (playlistIndex == -1) return;
@@ -98,7 +98,7 @@ class PlaylistProvider with ChangeNotifier {
     }
   }
 
-  // --- FUNGSI BARU: Mengubah visibilitas playlist ---
+  // Mengubah visibilitas playlist
   Future<void> setPlaylistVisibility(String playlistId, bool isPublic) async {
     final playlistIndex = _playlists.indexWhere((p) => p.id == playlistId);
     if (playlistIndex == -1) return;
@@ -116,7 +116,7 @@ class PlaylistProvider with ChangeNotifier {
     }
   }
 
-  // --- FUNGSI BARU: Menghapus playlist ---
+  // Menghapus playlist
   Future<void> deletePlaylist(String playlistId) async {
     try {
       await _supabase.from('playlists').delete().eq('id', playlistId);
@@ -127,7 +127,7 @@ class PlaylistProvider with ChangeNotifier {
     }
   }
 
-  // --- FUNGSI BARU: Mencari playlist publik ---
+  // Mencari playlist publik
   Future<List<Playlist>> searchPublicPlaylists(String query) async {
     if (query.isEmpty) return [];
     try {
@@ -140,6 +140,23 @@ class PlaylistProvider with ChangeNotifier {
       return data.map((map) => Playlist.fromMap(map)).toList();
     } catch (e) {
       print('Error searching public playlists: $e');
+      return [];
+    }
+  }
+  
+  // --- FUNGSI BARU: Mengambil playlist publik teratas ---
+  Future<List<Playlist>> fetchPublicPlaylists({int limit = 4}) async {
+    try {
+      final data = await _supabase
+          .from('playlists')
+          .select()
+          .eq('is_public', true)
+          .order('created_at', ascending: false) // Mengambil yang terbaru
+          .limit(limit);
+      
+      return data.map((map) => Playlist.fromMap(map)).toList();
+    } catch (e) {
+      print('Error fetching public playlists: $e');
       return [];
     }
   }

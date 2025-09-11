@@ -61,9 +61,13 @@ class MiniPlayer extends StatelessWidget {
                   iconSize: 32,
                   onPressed: () => songProvider.togglePlayPause(),
                 ),
+                // --- PERBAIKAN ---
+                // Tombol 'close' diubah menjadi 'skip_next'.
+                // Fungsinya sekarang untuk memutar lagu berikutnya, bukan menghentikan total.
                 IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => songProvider.stopSong(),
+                  icon: const Icon(Icons.skip_next_rounded),
+                  iconSize: 32,
+                  onPressed: () => songProvider.playNext(),
                 ),
               ],
             ),

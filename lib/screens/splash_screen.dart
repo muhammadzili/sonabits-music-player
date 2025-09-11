@@ -34,26 +34,12 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // PERUBAHAN: Ikon diubah menjadi gambar logo dan warnanya hijau
-            Image.asset(
-              'assets/icon/sona.png',
-              width: 80,
-              height: 80,
-              color: Theme.of(context).primaryColor, // Warna hijau dari tema
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'Sonabits',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-          ],
+        // --- PERUBAHAN: Hanya menampilkan logo berwarna putih ---
+        child: Image.asset(
+          'assets/icon/sona.png',
+          width: 90, // Sedikit diperbesar agar lebih terlihat
+          height: 90,
+          color: Colors.white, // Logo diubah menjadi warna putih
         ),
       ),
     );

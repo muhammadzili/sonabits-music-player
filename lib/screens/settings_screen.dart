@@ -1,5 +1,9 @@
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/audio_handler.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -9,35 +13,30 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // Variabel untuk menampung nilai pengaturan
   bool _isDataSaverOn = false;
-  bool _isCrossfadeOn = true;
-  double _crossfadeDuration = 6.0;
+  bool _isCrossfadeOn = false; // Crossfade dinonaktifkan karena butuh setup kompleks
+  bool _isGaplessOn = false;
+  bool _isShuffleOn = false;
+  AudioServiceRepeatMode _repeatMode = AudioServiceRepeatMode.none;
+  
+  late MyAudioHandler _audioHandler;
 
   @override
   void initState() {
     super.initState();
-    // Muat pengaturan saat halaman pertama kali dibuka
+    _audioHandler = Provider.of<MyAudioHandler>(context, listen: false);
     _loadSettings();
   }
 
-  // Fungsi untuk memuat pengaturan dari local storage
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      // Ambil nilai yang tersimpan, jika tidak ada, gunakan nilai default
       _isDataSaverOn = prefs.getBool('dataSaver') ?? false;
-      _isCrossfadeOn = prefs.getBool('crossfade') ?? true;
-      _crossfadeDuration = prefs.getDouble('crossfadeDuration') ?? 6.0;
+      _isGaplessOn = prefs.getBool('gaplessPlayback') ?? false;
+      _isShuffleOn = prefs.getBool('shuffleMode') ?? false;
+      final int repeatIndex = prefs.getInt('repeatMode') ?? 0;
+      _repeatMode = AudioServiceRepeatMode.values[repeatIndex];
     });
-  }
-
-  // Fungsi untuk menyimpan pengaturan ke local storage
-  Future<void> _saveSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('dataSaver', _isDataSaverOn);
-    await prefs.setBool('crossfade', _isCrossfadeOn);
-    await prefs.setDouble('crossfadeDuration', _crossfadeDuration);
   }
 
   @override
@@ -50,79 +49,122 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
-          // Pengaturan Playback
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Text('Playback', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
+          _buildSectionTitle(context, 'Playback'),
+          SwitchListTile(
+            title: const Text('Mode Acak (Shuffle)'),
+            subtitle: const Text('Putar lagu dalam urutan acak'),
+            value: _isShuffleOn,
+            onChanged: (value) async {
+              setState(() => _isShuffleOn = value);
+              await _audioHandler.setShuffleMode(
+                value ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none
+              );
+            },
+            secondary: const Icon(Icons.shuffle_rounded),
           ),
+          ListTile(
+            leading: const Icon(Icons.repeat_rounded),
+            title: const Text('Mode Ulang (Repeat)'),
+            subtitle: Text('Saat ini: ${_getRepeatModeText(_repeatMode)}'),
+            onTap: _showRepeatModeDialog,
+          ),
+          SwitchListTile(
+            title: const Text('Pemutaran Tanpa Jeda'),
+            subtitle: const Text('Hilangkan jeda hening antar lagu'),
+            value: _isGaplessOn,
+            onChanged: (value) async {
+               setState(() => _isGaplessOn = value);
+               await _audioHandler.setGaplessPlayback(value);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Pengaturan akan diterapkan pada sesi berikutnya.')),
+                  );
+                }
+            },
+            secondary: const Icon(Icons.all_inclusive_rounded),
+          ),
+          const Divider(),
+          _buildSectionTitle(context, 'Kualitas Audio'),
           SwitchListTile(
             title: const Text('Data Saver'),
             subtitle: const Text('Memutar musik dalam kualitas lebih rendah'),
             value: _isDataSaverOn,
-            onChanged: (value) {
-              setState(() {
-                _isDataSaverOn = value;
-              });
-              _saveSettings(); // Simpan perubahan
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Data Saver ${value ? "diaktifkan" : "dinonaktifkan"}')),
-              );
+            onChanged: (value) async {
+              setState(() => _isDataSaverOn = value);
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('dataSaver', value);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Data Saver ${value ? "diaktifkan" : "dinonaktifkan"}')),
+                );
+              }
             },
             secondary: const Icon(Icons.signal_cellular_alt_rounded),
-          ),
-          SwitchListTile(
-            title: const Text('Crossfade'),
-            subtitle: const Text('Transisi mulus antar lagu'),
-            value: _isCrossfadeOn,
-            onChanged: (value) {
-              setState(() {
-                _isCrossfadeOn = value;
-              });
-              _saveSettings(); // Simpan perubahan
-            },
-            secondary: const Icon(Icons.swap_horiz_rounded),
-          ),
-          // Slider akan muncul jika Crossfade aktif
-          if (_isCrossfadeOn)
-            ListTile(
-              title: Text('Durasi Crossfade: ${_crossfadeDuration.toInt()} detik'),
-              subtitle: Slider(
-                value: _crossfadeDuration,
-                min: 0,
-                max: 12,
-                divisions: 12,
-                label: '${_crossfadeDuration.toInt()} s',
-                onChanged: (value) {
-                  setState(() {
-                    _crossfadeDuration = value;
-                  });
-                },
-                // Simpan perubahan setelah selesai menggeser slider
-                onChangeEnd: (value) {
-                  _saveSettings();
-                },
-              ),
-            ),
-          const Divider(),
-
-          // Pengaturan Cache
-           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Text('Penyimpanan', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.cleaning_services_rounded),
-            title: const Text('Bersihkan Cache'),
-            subtitle: const Text('Kosongkan cache gambar dan lagu'),
-            onTap: () {
-              // Simulasi membersihkan cache
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Cache berhasil dibersihkan!')),
-              );
-            },
           ),
         ],
       ),
     );
+  }
+
+  Padding _buildSectionTitle(BuildContext context, String title) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.bold
+        ),
+      ),
+    );
+  }
+  
+  String _getRepeatModeText(AudioServiceRepeatMode mode) {
+    switch(mode) {
+      case AudioServiceRepeatMode.none: return 'Tidak Diulang';
+      case AudioServiceRepeatMode.all: return 'Ulangi Semua';
+      case AudioServiceRepeatMode.one: return 'Ulangi Satu Lagu';
+      default: return 'Tidak Diulang';
+    }
+  }
+
+  void _showRepeatModeDialog() {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Pilih Mode Ulang'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<AudioServiceRepeatMode>(
+                title: const Text('Tidak Diulang'),
+                value: AudioServiceRepeatMode.none,
+                groupValue: _repeatMode,
+                onChanged: (value) => _selectRepeatMode(value!),
+              ),
+              RadioListTile<AudioServiceRepeatMode>(
+                title: const Text('Ulangi Semua'),
+                value: AudioServiceRepeatMode.all,
+                groupValue: _repeatMode,
+                onChanged: (value) => _selectRepeatMode(value!),
+              ),
+              RadioListTile<AudioServiceRepeatMode>(
+                title: const Text('Ulangi Satu Lagu'),
+                value: AudioServiceRepeatMode.one,
+                groupValue: _repeatMode,
+                onChanged: (value) => _selectRepeatMode(value!),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+  
+  void _selectRepeatMode(AudioServiceRepeatMode value) {
+    setState(() => _repeatMode = value);
+    _audioHandler.setRepeatMode(value);
+    Navigator.of(context).pop();
   }
 }

@@ -13,7 +13,7 @@ import 'screens/main_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/audio_handler.dart';
 
-late AudioHandler _audioHandler;
+late MyAudioHandler _audioHandler; // <-- Ubah tipe dari AudioHandler ke MyAudioHandler
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,13 +35,12 @@ Future<void> main() async {
   runApp(
     MultiProvider(
       providers: [
-        // --- PERBAIKAN: Sediakan AudioHandler ke seluruh aplikasi ---
-        // Ini akan memperbaiki error ProviderNotFoundException.
-        Provider<AudioHandler>(create: (_) => _audioHandler),
+        // --- PERBAIKAN UTAMA DI SINI ---
+        // Daftarkan provider dengan tipe spesifik MyAudioHandler
+        // agar bisa ditemukan oleh widget lain seperti SettingsScreen.
+        Provider<MyAudioHandler>(create: (_) => _audioHandler),
         
-        // Sekarang SongProvider bisa dibuat dengan aman.
         ChangeNotifierProvider(create: (context) => SongProvider(_audioHandler)),
-        
         ChangeNotifierProvider(create: (context) => PlaylistProvider()),
         ChangeNotifierProvider(create: (context) => DownloadProvider()),
       ],

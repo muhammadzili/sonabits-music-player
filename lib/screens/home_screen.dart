@@ -1,7 +1,7 @@
 // lib/screens/home_screen.dart
 import 'dart:io';
 import 'dart:math';
-import 'package:flutter/material.dart'; // <-- PERBAIKAN: Path import yang benar
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/playlist.dart';
@@ -10,6 +10,7 @@ import '../providers/playlist_provider.dart';
 import '../providers/song_provider.dart';
 import 'offline_music_screen.dart';
 import 'playlist_detail_screen.dart';
+import 'public_playlists_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,20 +19,30 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  Future<List<dynamic>>? _dataFuture; // Bisa berisi Song atau Playlist
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   bool _isSearching = false;
+  Future<List<Song>>? _songSearchFuture;
 
-  @override
-  void initState() {
-    super.initState();
-    _dataFuture = _fetchInitialSongs();
+  int _currentTabIndex = 0;
+
+  String getGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Selamat Pagi';
+    if (hour < 17) return 'Selamat Siang';
+    if (hour < 20) return 'Selamat Sore';
+    return 'Selamat Malam';
   }
 
-  Future<List<dynamic>> _fetchInitialSongs() async {
-    return _fetchSongs();
+  void _performSearch(String query) {
+    setState(() {
+      if (query.isNotEmpty) {
+        _songSearchFuture = _fetchSongs(query: query);
+      } else {
+        _songSearchFuture = null;
+      }
+    });
   }
 
   Future<List<Song>> _fetchSongs({String query = ''}) async {
@@ -48,22 +59,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return songs;
   }
 
-  Future<List<dynamic>> _performSearch(String query) async {
-    if (query.isEmpty) return _fetchInitialSongs();
-    
-    final songFuture = _fetchSongs(query: query);
-    final playlistFuture = Provider.of<PlaylistProvider>(context, listen: false)
-        .searchPublicPlaylists(query);
-
-    final results = await Future.wait([songFuture, playlistFuture]);
-    
-    final combinedList = <dynamic>[];
-    combinedList.addAll(results[0]); // Lagu
-    combinedList.addAll(results[1]); // Playlist
-    
-    return combinedList;
-  }
-
   void _toggleSearch() {
     setState(() {
       _isSearching = !_isSearching;
@@ -72,314 +67,413 @@ class _HomeScreenState extends State<HomeScreen> {
       } else {
         _searchFocusNode.unfocus();
         _searchController.clear();
-        _dataFuture = _fetchInitialSongs();
+        _songSearchFuture = null;
       }
     });
   }
-  
-  void _retryFetch() {
-    setState(() {
-      _dataFuture = _fetchInitialSongs();
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    // --- BARU: Mengambil data pengguna untuk ditampilkan di AppBar ---
+    final user = Supabase.instance.client.auth.currentUser;
+    final username = user?.userMetadata?['username'] ?? 'Sobat Sona';
+    final initial = username.isNotEmpty ? username[0].toUpperCase() : 'S';
+
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 80,
-        title: LayoutBuilder(
-          builder: (context, constraints) {
-            return Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: _isSearching ? 0 : 1,
-                  child: Image.asset('assets/icon/sona.png', height: 32),
-                ),
-                _buildAnimatedSearchBar(constraints.maxWidth),
-              ],
-            );
-          }
-        ),
-        actions: const [], 
-      ),
-      body: FutureBuilder<List<dynamic>>(
-        future: _dataFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError && snapshot.error is SocketException) {
-            return _buildOfflineView(context);
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-          if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('Tidak ada hasil ditemukan.'));
-          }
-
-          final allData = snapshot.data!;
-          
-          if (_searchController.text.isNotEmpty) {
-             return _buildSearchResultsList(allData);
-          }
-
-          final allSongs = allData.whereType<Song>().toList();
-          return RefreshIndicator(
-            onRefresh: () async => _retryFetch(),
-            child: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Text("Top 3 Pilihan Untukmu", style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 200,
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: allSongs.take(3).length,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemBuilder: (context, index) {
-                        final song = allSongs[index];
-                        return _TopSongCard(
-                          song: song,
-                          onTap: () => Provider.of<SongProvider>(context, listen: false).playSong(allSongs.take(3).toList(), index),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (allSongs.length > 3) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Text("Lagu Lainnya", style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final song = allSongs.skip(3).toList()[index];
-                        return _SongListTile(song: song, playlist: allSongs.skip(3).toList(), index: index);
-                      },
-                      childCount: allSongs.length - 3,
-                    ),
-                  ),
-                ],
-                const SliverToBoxAdapter(child: SizedBox(height: 100)),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildAnimatedSearchBar(double maxWidth) {
-    final theme = Theme.of(context);
-    return Align(
-      alignment: Alignment.centerRight,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeInOutCubic,
-        width: _isSearching ? maxWidth : 48,
-        height: 50,
-        decoration: BoxDecoration(
-          color: _isSearching ? theme.inputDecorationTheme.fillColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(25),
-        ),
-        child: _isSearching
-            ? Row(
+        // --- PERUBAHAN UTAMA: Mengganti teks sapaan dengan widget profil ---
+        title: _isSearching
+            ? _buildSearchBar()
+            : Row(
                 children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: _toggleSearch),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      decoration: const InputDecoration(
-                        hintText: "Cari lagu atau playlist...",
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.only(bottom: 4),
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    child: Text(
+                      initial,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color:
+                            Theme.of(context).colorScheme.onPrimaryContainer,
                       ),
-                      onChanged: (query) {
-                        setState(() {
-                          _dataFuture = _performSearch(query);
-                        });
-                      },
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        getGreeting(),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                      Text(
+                        username,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
-              )
-            : IconButton(icon: const Icon(Icons.search), onPressed: _toggleSearch, padding: EdgeInsets.zero),
+              ),
+        actions: [
+          IconButton(
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
+        ],
       ),
-    );
-  }
-  
-  Widget _buildSearchResultsList(List<dynamic> data) {
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 100),
-      itemCount: data.length,
-      itemBuilder: (context, index) {
-        final item = data[index];
-        if (item is Song) {
-          return _SongListTile(song: item, playlist: data.whereType<Song>().toList(), index: data.whereType<Song>().toList().indexOf(item));
-        } else if (item is Playlist) {
-          return _PlaylistListTile(playlist: item);
-        }
-        return const SizedBox.shrink();
-      },
-    );
-  }
-
-  Widget _buildOfflineView(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.wifi_off_rounded, size: 80, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(height: 24),
-            Text(
-              "Koneksi Terputus",
-              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Anda sedang offline. Putar musik yang sudah diunduh atau coba lagi.",
-              style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+      body: _isSearching
+          ? _buildSearchResults()
+          : Column(
               children: [
-                OutlinedButton(
-                  onPressed: _retryFetch,
-                  child: const Text("Coba Lagi"),
-                ),
-                const SizedBox(width: 16),
-                FilledButton(
-                  onPressed: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const OfflineMusicScreen()));
-                  },
-                  child: const Text("Buka Musik Offline"),
+                _buildCustomTabSelector(),
+                Expanded(
+                  child: IndexedStack(
+                    index: _currentTabIndex,
+                    children: const [
+                      _MusicTab(key: PageStorageKey('musicTab')),
+                      _PlaylistTab(key: PageStorageKey('playlistTab')),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ],
-        ),
+    );
+  }
+
+  Widget _buildCustomTabSelector() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      child: Row(
+        children: [
+          _buildTabChip(label: 'Musik', index: 0),
+          const SizedBox(width: 12),
+          _buildTabChip(label: 'Playlist', index: 1),
+        ],
       ),
     );
   }
-}
 
-class _SongListTile extends StatelessWidget {
-  final Song song;
-  final List<Song> playlist;
-  final int index;
-
-  const _SongListTile({required this.song, required this.playlist, required this.index});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      leading: Hero(
-        tag: 'coverArt_${song.id}',
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8.0),
-          child: Image.network(song.coverArtUrl, width: 56, height: 56, fit: BoxFit.cover),
-        ),
-      ),
-      title: Text(song.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text(song.artist),
-      onTap: () {
-        Provider.of<SongProvider>(context, listen: false).playSong(playlist, index);
+  Widget _buildTabChip({required String label, required int index}) {
+    final bool isSelected = _currentTabIndex == index;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (selected) {
+        if (selected) {
+          setState(() {
+            _currentTabIndex = index;
+          });
+        }
       },
+      selectedColor: Theme.of(context).colorScheme.primaryContainer,
+      labelStyle: TextStyle(
+        color: isSelected
+            ? Theme.of(context).colorScheme.onPrimaryContainer
+            : Theme.of(context).colorScheme.onSurface,
+      ),
+      backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      side: BorderSide.none,
     );
   }
-}
 
-class _PlaylistListTile extends StatelessWidget {
-  final Playlist playlist;
-  const _PlaylistListTile({required this.playlist});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      leading: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: const Icon(Icons.queue_music_rounded),
+  Widget _buildSearchBar() {
+    return TextField(
+      controller: _searchController,
+      focusNode: _searchFocusNode,
+      autofocus: true,
+      decoration: const InputDecoration(
+        hintText: "Cari lagu...",
+        border: InputBorder.none,
+        hintStyle: TextStyle(fontSize: 24),
       ),
-      title: Text(playlist.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text('Playlist oleh ${playlist.ownerUsername}'),
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => PlaylistDetailScreen(playlist: playlist)),
+      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+      onChanged: _performSearch,
+    );
+  }
+
+  Widget _buildSearchResults() {
+    if (_searchController.text.isEmpty) {
+      return const Center(child: Text('Mulai ketik untuk mencari lagu.'));
+    }
+    return FutureBuilder<List<Song>>(
+      future: _songSearchFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return const Center(child: Text('Terjadi kesalahan.'));
+        }
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+          return const Center(child: Text('Lagu tidak ditemukan.'));
+        }
+        final songs = snapshot.data!;
+        return ListView.builder(
+          itemCount: songs.length,
+          itemBuilder: (context, index) {
+            final song = songs[index];
+            return _SongListTile(
+              song: song,
+              playlist: songs,
+              index: index,
+            );
+          },
         );
       },
     );
   }
 }
 
-class _TopSongCard extends StatelessWidget {
-  const _TopSongCard({required this.song, required this.onTap});
+// --- TAB MUSIK ---
+class _MusicTab extends StatefulWidget {
+  const _MusicTab({super.key});
+
+  @override
+  State<_MusicTab> createState() => _MusicTabState();
+}
+
+class _MusicTabState extends State<_MusicTab> {
+  late Future<List<Song>> _recommendedSongsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _recommendedSongsFuture = _fetchAndShuffleSongs();
+  }
+
+  Future<List<Song>> _fetchAndShuffleSongs() async {
+    final data = await Supabase.instance.client.from('songs').select();
+    final songs = data.map((map) => Song.fromMap(map)).toList();
+    songs.shuffle();
+    return songs;
+  }
+
+  Future<void> _refreshData() {
+    setState(() {
+      _recommendedSongsFuture = _fetchAndShuffleSongs();
+    });
+    return _recommendedSongsFuture;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final songProvider = Provider.of<SongProvider>(context);
+    final recentlyPlayed = songProvider.recentlyPlayed;
+
+    return RefreshIndicator(
+      onRefresh: _refreshData,
+      child: ListView(
+        key: const PageStorageKey('musicListView'),
+        children: [
+          if (recentlyPlayed.isNotEmpty)
+            _buildSectionHeader(context, 'Baru Saja Diputar'),
+          if (recentlyPlayed.isNotEmpty)
+            _buildRecentlyPlayedList(context, recentlyPlayed),
+          _buildSectionHeader(context, 'Rekomendasi Untukmu'),
+          _buildRecommendedSongsGrid(),
+          const SizedBox(height: 100),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(BuildContext context, String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+      child: Text(
+        title,
+        style: Theme.of(context)
+            .textTheme
+            .titleLarge
+            ?.copyWith(fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _buildRecentlyPlayedList(
+      BuildContext context, List<Song> recentlyPlayed) {
+    return SizedBox(
+      height: 150,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        scrollDirection: Axis.horizontal,
+        itemCount: recentlyPlayed.length,
+        itemBuilder: (context, index) {
+          final song = recentlyPlayed[index];
+          return _RecentlyPlayedCard(
+            song: song,
+            onTap: () {
+              Provider.of<SongProvider>(context, listen: false)
+                  .playSong(recentlyPlayed, index);
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRecommendedSongsGrid() {
+    return FutureBuilder<List<Song>>(
+      future: _recommendedSongsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
+          return const Center(child: Text('Gagal memuat rekomendasi.'));
+        }
+        final songs = snapshot.data!;
+        return GridView.builder(
+          padding: const EdgeInsets.all(16),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 24, // Beri jarak lebih antar baris
+            childAspectRatio: 1 / 1.3, // Lebih tinggi dari lebar
+          ),
+          itemCount: songs.length,
+          itemBuilder: (context, index) {
+            final song = songs[index];
+            return _SongGridCard(
+              song: song,
+              onTap: () {
+                Provider.of<SongProvider>(context, listen: false)
+                    .playSong(songs, index);
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+// --- TAB PLAYLIST (DIUBAH MENJADI STATEFULWIDGET) ---
+class _PlaylistTab extends StatefulWidget {
+  const _PlaylistTab({super.key});
+
+  @override
+  State<_PlaylistTab> createState() => _PlaylistTabState();
+}
+
+class _PlaylistTabState extends State<_PlaylistTab> {
+  late Future<List<Playlist>> _publicPlaylistsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _publicPlaylistsFuture = _fetchPlaylists();
+  }
+
+  Future<List<Playlist>> _fetchPlaylists() {
+    return Provider.of<PlaylistProvider>(context, listen: false)
+        .fetchPublicPlaylists(limit: 4);
+  }
+
+  Future<void> _refreshPlaylists() {
+    setState(() {
+      _publicPlaylistsFuture = _fetchPlaylists();
+    });
+    return _publicPlaylistsFuture;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _refreshPlaylists,
+      child: FutureBuilder<List<Playlist>>(
+        future: _publicPlaylistsFuture, // Gunakan future dari state
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
+            return const Center(child: Text('Gagal memuat playlist publik.'));
+          }
+          final playlists = snapshot.data!;
+          return ListView(
+            key: const PageStorageKey('playlistListView'),
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                "Playlist Populer",
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              ...playlists
+                  .map((playlist) => _PlaylistCard(playlist: playlist))
+                  .toList(),
+              const SizedBox(height: 24),
+              Center(
+                child: FilledButton.tonal(
+                  onPressed: () {
+                    Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const PublicPlaylistsScreen()));
+                  },
+                  child: const Text('Lihat Semua Playlist Publik'),
+                ),
+              ),
+              const SizedBox(height: 100),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- WIDGET KARTU ---
+
+class _RecentlyPlayedCard extends StatelessWidget {
   final Song song;
   final VoidCallback onTap;
+  const _RecentlyPlayedCard({required this.song, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 150,
+        width: 120,
         margin: const EdgeInsets.only(right: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Hero(
-                tag: 'coverArt_${song.id}',
+              child: AspectRatio(
+                aspectRatio: 1,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16.0),
-                  child: Image.network(
-                    song.coverArtUrl,
-                    width: 150,
-                    height: 150,
-                    fit: BoxFit.cover,
-                  ),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(song.coverArtUrl, fit: BoxFit.cover),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              song.title,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              song.artist,
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            Padding(
+              padding: const EdgeInsets.only(top: 8.0),
+              child: Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
             ),
           ],
         ),
@@ -387,3 +481,114 @@ class _TopSongCard extends StatelessWidget {
     );
   }
 }
+
+// --- WIDGET KARTU BARU UNTUK REKOMENDASI ---
+class _SongGridCard extends StatelessWidget {
+  final Song song;
+  final VoidCallback onTap;
+  const _SongGridCard({required this.song, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(song.coverArtUrl, fit: BoxFit.cover),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0),
+            child: Text(
+              song.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ),
+          Text(
+            song.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlaylistCard extends StatelessWidget {
+  final Playlist playlist;
+  const _PlaylistCard({required this.playlist});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(12),
+        leading: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(Icons.queue_music_rounded),
+        ),
+        title: Text(playlist.name,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text('Oleh: ${playlist.ownerUsername}'),
+        onTap: () {
+          Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (context) =>
+                      PlaylistDetailScreen(playlist: playlist)));
+        },
+      ),
+    );
+  }
+}
+
+// Widget ini tetap dibutuhkan untuk hasil pencarian
+class _SongListTile extends StatelessWidget {
+  final Song song;
+  final List<Song> playlist;
+  final int index;
+
+  const _SongListTile(
+      {required this.song, required this.playlist, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8.0),
+        child: Image.network(song.coverArtUrl,
+            width: 56, height: 56, fit: BoxFit.cover),
+      ),
+      title:
+          Text(song.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text(song.artist),
+      onTap: () {
+        Provider.of<SongProvider>(context, listen: false)
+            .playSong(playlist, index);
+      },
+    );
+  }
+}
+
