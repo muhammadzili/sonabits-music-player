@@ -1,23 +1,40 @@
-// lib/models/playlist.dart
 class Playlist {
   final String id;
   final String name;
   final List<String> songIds;
-  // --- PENAMBAHAN FIELD BARU ---
   final String ownerId;
   final String ownerUsername;
-  final bool isPublic; // true for public, false for private
+  final bool isPublic;
+  final String? coverUrl;
+  final int songCount;
 
-  Playlist({
+  const Playlist({
     required this.id,
     required this.name,
     required this.songIds,
     required this.ownerId,
     required this.ownerUsername,
-    this.isPublic = false, // Default ke private
+    this.isPublic = false,
+    this.coverUrl,
+    this.songCount = 0,
   });
 
-  // Method untuk mengubah ke Map (untuk Supabase)
+  factory Playlist.fromMap(Map<String, dynamic> map) {
+    final ids = (map['song_ids'] is List)
+        ? (map['song_ids'] as List).map((e) => '$e').toList()
+        : <String>[];
+    return Playlist(
+      id: '${map['id']}',
+      name: (map['name'] as String?) ?? 'Playlist',
+      songIds: ids,
+      ownerId: '${map['owner_id'] ?? ''}',
+      ownerUsername: (map['owner_username'] as String?) ?? 'User',
+      isPublic: map['is_public'] == true,
+      coverUrl: map['cover_url'] as String?,
+      songCount: (map['song_count'] as num?)?.toInt() ?? ids.length,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -26,19 +43,21 @@ class Playlist {
       'owner_id': ownerId,
       'owner_username': ownerUsername,
       'is_public': isPublic,
+      'cover_url': coverUrl,
+      'song_count': songCount,
     };
   }
 
-  // Factory constructor untuk membuat dari Map (dari Supabase)
-  factory Playlist.fromMap(Map<String, dynamic> map) {
+  Playlist copyWith({String? name, List<String>? songIds, bool? isPublic}) {
     return Playlist(
-      id: map['id'],
-      name: map['name'],
-      // Supabase mengembalikan List<dynamic>, perlu di-cast
-      songIds: List<String>.from(map['song_ids'] ?? []),
-      ownerId: map['owner_id'],
-      ownerUsername: map['owner_username'],
-      isPublic: map['is_public'] ?? false,
+      id: id,
+      name: name ?? this.name,
+      songIds: songIds ?? this.songIds,
+      ownerId: ownerId,
+      ownerUsername: ownerUsername,
+      isPublic: isPublic ?? this.isPublic,
+      coverUrl: coverUrl,
+      songCount: songIds?.length ?? songCount,
     );
   }
 }

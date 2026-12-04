@@ -1,71 +1,135 @@
-// lib/screens/profile_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/api_exception.dart';
+import '../core/app_config.dart';
+import '../core/auth_service.dart';
+import '../core/update_service.dart';
 import '../providers/song_provider.dart';
-import 'settings_screen.dart';
+import '../widgets/update_dialog.dart';
 import 'about_screen.dart';
 import 'offline_music_screen.dart';
 import 'playlists_screen.dart';
+import 'settings_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   Future<void> _signOut(BuildContext context) async {
-    final bool? shouldLogout = await showDialog<bool>(
+    final shouldLogout = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         title: const Text('Konfirmasi Logout'),
-        content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
+        content: const Text('Keluar dari akun ini?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Batal'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Ya, Keluar'),
           ),
         ],
       ),
     );
+    if (shouldLogout != true || !context.mounted) return;
 
-    if (shouldLogout == true && context.mounted) {
-      try {
-        await Supabase.instance.client.auth.signOut();
-        if (context.mounted) {
-          Provider.of<SongProvider>(context, listen: false).stopSong();
-          Navigator.of(context)
-              .pushNamedAndRemoveUntil('/auth', (route) => false);
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Gagal logout: $e')),
-          );
-        }
-      }
+    await context.read<SongProvider>().stopSong();
+    await context.read<AuthService>().logout();
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true)
+          .pushNamedAndRemoveUntil('/auth', (_) => false);
+    }
+  }
+
+  Future<void> _checkUpdate(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final info = await UpdateService.check();
+    if (!context.mounted) return;
+    if (info == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Gagal cek update. Coba lagi nanti.')),
+      );
+      return;
+    }
+    if (!info.updateAvailable) {
+      messenger.showSnackBar(
+        SnackBar(
+            content:
+                Text('Sonabits ${AppConfig.versionName} sudah versi terbaru.')),
+      );
+      return;
+    }
+    await showUpdateSheet(context, info);
+  }
+
+  Future<void> _changePassword(BuildContext context) async {
+    final currentController = TextEditingController();
+    final newController = TextEditingController();
+
+    final shouldChange = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ganti Password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: currentController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password sekarang'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: newController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password baru'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldChange != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    try {
+      await context
+          .read<AuthService>()
+          .changePassword(currentController.text, newController.text);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Password diganti. Silakan login ulang.')),
+      );
+      navigator.pushNamedAndRemoveUntil('/auth', (_) => false);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = Supabase.instance.client.auth.currentUser;
-    final username = user?.userMetadata?['username'] ?? 'Sobat Sona';
-    final email = user?.email ?? 'Tidak ada email';
+    final auth = context.watch<AuthService>();
+    final username = auth.username;
+    final email = auth.email.isEmpty ? 'Tidak ada email' : auth.email;
     final initial = username.isNotEmpty ? username[0].toUpperCase() : 'S';
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Profil'),
-        backgroundColor: theme.colorScheme.background,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('Profil')),
       body: ListView(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(16),
         children: [
-          // --- BAGIAN HEADER PROFIL ---
           Column(
             children: [
               CircleAvatar(
@@ -95,66 +159,58 @@ class ProfileScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 32),
-
-          // --- GRUP MENU KOLEKSI ---
-          _buildSectionHeader('Koleksi Musik', theme),
-          _buildMenuCard(
-            context,
-            children: [
-              _buildMenuTile(
-                icon: Icons.download_for_offline_rounded,
-                title: 'Musik Offline',
-                onTap: () {
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const OfflineMusicScreen()));
-                },
+          _sectionHeader('Koleksi Musik', theme),
+          _menuCard(context, [
+            _menuTile(
+              icon: Icons.download_for_offline_rounded,
+              title: 'Musik Offline',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const OfflineMusicScreen()),
               ),
-              _buildMenuTile(
-                icon: Icons.queue_music_rounded,
-                title: 'Playlist Saya',
-                onTap: () {
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const PlaylistsScreen()));
-                },
+            ),
+            _menuTile(
+              icon: Icons.queue_music_rounded,
+              title: 'Playlist Saya',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PlaylistsScreen()),
               ),
-            ],
-          ),
+            ),
+          ]),
           const SizedBox(height: 24),
-
-          // --- GRUP MENU APLIKASI ---
-          _buildSectionHeader('Aplikasi', theme),
-          _buildMenuCard(
-            context,
-            children: [
-              _buildMenuTile(
-                icon: Icons.settings_rounded,
-                title: 'Pengaturan',
-                onTap: () {
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const SettingsScreen()));
-                },
+          _sectionHeader('Aplikasi', theme),
+          _menuCard(context, [
+            _menuTile(
+              icon: Icons.settings_rounded,
+              title: 'Pengaturan',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
               ),
-              _buildMenuTile(
-                icon: Icons.info_outline_rounded,
-                title: 'Tentang Aplikasi',
-                onTap: () {
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const AboutScreen()));
-                },
+            ),
+            _menuTile(
+              icon: Icons.system_update_rounded,
+              title: 'Cek Update',
+              trailing: Text('v${AppConfig.versionName}',
+                  style: theme.textTheme.bodySmall),
+              onTap: () => _checkUpdate(context),
+            ),
+            _menuTile(
+              icon: Icons.lock_reset_rounded,
+              title: 'Ganti Password',
+              onTap: () => _changePassword(context),
+            ),
+            _menuTile(
+              icon: Icons.info_outline_rounded,
+              title: 'Tentang Aplikasi',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
               ),
-            ],
-          ),
+            ),
+          ]),
           const SizedBox(height: 32),
-
-          // --- TOMBOL LOGOUT ---
           FilledButton.tonal(
             onPressed: () => _signOut(context),
             style: FilledButton.styleFrom(
@@ -176,10 +232,9 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  // Helper widget untuk header seksi
-  Widget _buildSectionHeader(String title, ThemeData theme) {
+  Widget _sectionHeader(String title, ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         title,
         style: theme.textTheme.titleSmall?.copyWith(
@@ -190,26 +245,26 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  // Helper widget untuk kartu menu
-  Widget _buildMenuCard(BuildContext context, {required List<Widget> children}) {
+  Widget _menuCard(BuildContext context, List<Widget> children) {
     return Card(
       elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.5),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       clipBehavior: Clip.antiAlias,
       child: Column(children: children),
     );
   }
 
-  // Helper widget untuk item menu
-  Widget _buildMenuTile(
-      {required IconData icon,
-      required String title,
-      required VoidCallback onTap}) {
+  Widget _menuTile({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+    Widget? trailing,
+  }) {
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
     );
   }

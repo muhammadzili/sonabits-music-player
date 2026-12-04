@@ -1,11 +1,14 @@
-// lib/screens/playlist_detail_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/api_exception.dart';
+import '../core/auth_service.dart';
+import '../core/catalog_service.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/playlist_provider.dart';
 import '../providers/song_provider.dart';
+import '../widgets/cover_image.dart';
 
 class PlaylistDetailScreen extends StatefulWidget {
   final Playlist playlist;
@@ -17,91 +20,116 @@ class PlaylistDetailScreen extends StatefulWidget {
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   late Future<List<Song>> _songsInPlaylistFuture;
-  final supabase = Supabase.instance.client;
 
   @override
   void initState() {
     super.initState();
-    _songsInPlaylistFuture = _fetchSongsInPlaylist();
+    _songsInPlaylistFuture = _fetchSongs();
   }
 
-  @override
-  void didUpdateWidget(covariant PlaylistDetailScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.playlist.songIds.length != oldWidget.playlist.songIds.length) {
-      _songsInPlaylistFuture = _fetchSongsInPlaylist();
-    }
+  Future<List<Song>> _fetchSongs() {
+    return CatalogService.songsByIds(widget.playlist.songIds);
   }
 
-  Future<List<Song>> _fetchSongsInPlaylist() async {
-    if (widget.playlist.songIds.isEmpty) return [];
+  void _reload() {
+    setState(() => _songsInPlaylistFuture = _fetchSongs());
+  }
+
+  Future<void> _removeSong(Song song) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final data = await supabase.from('songs').select().inFilter('id', widget.playlist.songIds);
-      final songMap = {for (var e in data) e['id'].toString(): Song.fromMap(e)};
-      return widget.playlist.songIds.map((id) => songMap[id]).whereType<Song>().toList();
-    } catch (e) {
-      rethrow;
+      await context
+          .read<PlaylistProvider>()
+          .removeSongFromPlaylist(song.id, widget.playlist.id);
+      _reload();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
-  
-  void _showPlaylistOptions(BuildContext context, Playlist playlist) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) {
-        final provider = Provider.of<PlaylistProvider>(context, listen: false);
-        return Wrap(
-          children: [
-            ListTile(
-              leading: Icon(playlist.isPublic ? Icons.lock_outline : Icons.public),
-              title: Text(playlist.isPublic ? 'Jadikan Private' : 'Jadikan Publik'),
-              onTap: () {
-                Navigator.pop(ctx);
-                provider.setPlaylistVisibility(playlist.id, !playlist.isPublic);
-                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Visibilitas diubah ke ${!playlist.isPublic ? "Publik" : "Private"}')),
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
-              title: Text('Hapus Playlist', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              onTap: () {
-                 Navigator.pop(ctx);
-                 _confirmDeletePlaylist(context, provider, playlist.id);
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
 
-  void _confirmDeletePlaylist(BuildContext context, PlaylistProvider provider, String playlistId) {
-    showDialog(
+  void _showOptions() {
+    final playlist = widget.playlist;
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Playlist?'),
-        content: const Text('Tindakan ini tidak dapat diurungkan.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: () {
+      builder: (ctx) => Wrap(
+        children: [
+          ListTile(
+            leading:
+                Icon(playlist.isPublic ? Icons.lock_outline : Icons.public),
+            title:
+                Text(playlist.isPublic ? 'Jadikan Private' : 'Jadikan Publik'),
+            onTap: () async {
               Navigator.pop(ctx);
-              provider.deletePlaylist(playlistId).then((_) {
-                 Navigator.pop(context);
-              });
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await context
+                    .read<PlaylistProvider>()
+                    .setPlaylistVisibility(playlist.id, !playlist.isPublic);
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                        'Visibilitas: ${!playlist.isPublic ? "Publik" : "Private"}'),
+                  ),
+                );
+              } on ApiException catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text(e.message)));
+              }
             },
-            child: const Text('Hapus'),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_forever,
+                color: Theme.of(context).colorScheme.error),
+            title: Text(
+              'Hapus Playlist',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            onTap: () {
+              Navigator.pop(ctx);
+              _confirmDelete();
+            },
           ),
         ],
       ),
     );
   }
 
+  Future<void> _confirmDelete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Playlist?'),
+        content: const Text('Tindakan ini tidak bisa diurungkan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<PlaylistProvider>().deletePlaylist(widget.playlist.id);
+      navigator.pop();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool isOwner = supabase.auth.currentUser?.id == widget.playlist.ownerId;
+    final isOwner =
+        context.watch<AuthService>().userId == widget.playlist.ownerId;
 
     return Scaffold(
       appBar: AppBar(
@@ -110,7 +138,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
           if (isOwner)
             IconButton(
               icon: const Icon(Icons.more_vert),
-              onPressed: () => _showPlaylistOptions(context, widget.playlist),
+              onPressed: _showOptions,
             ),
         ],
       ),
@@ -121,10 +149,9 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return const Center(child: Text('Gagal memuat playlist.'));
           }
-          
-          final songs = snapshot.data ?? [];
+          final songs = snapshot.data ?? const [];
 
           return CustomScrollView(
             slivers: [
@@ -144,28 +171,26 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                     (context, index) {
                       final song = songs[index];
                       return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(8.0),
-                          child: Image.network(song.coverArtUrl, width: 56, height: 56, fit: BoxFit.cover),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 6),
+                        leading: CoverImage(
+                          url: song.coverArtUrl,
+                          width: 52,
+                          height: 52,
                         ),
-                        title: Text(song.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        title: Text(
+                          song.title,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                         subtitle: Text(song.artist),
                         trailing: isOwner
                             ? IconButton(
                                 icon: const Icon(Icons.remove_circle_outline),
-                                onPressed: () {
-                                  Provider.of<PlaylistProvider>(context, listen: false)
-                                      .removeSongFromPlaylist(song.id, widget.playlist.id);
-                                  setState(() {
-                                     _songsInPlaylistFuture = _fetchSongsInPlaylist();
-                                  });
-                                },
+                                onPressed: () => _removeSong(song),
                               )
                             : null,
-                        onTap: () {
-                          Provider.of<SongProvider>(context, listen: false).playSong(songs, index);
-                        },
+                        onTap: () =>
+                            context.read<SongProvider>().playSong(songs, index),
                       );
                     },
                     childCount: songs.length,
@@ -189,36 +214,41 @@ class _PlaylistHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.all(24.0),
+      padding: const EdgeInsets.all(24),
       child: Column(
         children: [
           Container(
             width: 160,
             height: 160,
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceVariant,
+              color: theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(12),
               boxShadow: const [
-                BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4)),
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
               ],
             ),
-            child: ClipRRect(
+            child: CoverImage(
+              url: firstSong?.coverArtUrl ?? playlist.coverUrl ?? '',
               borderRadius: BorderRadius.circular(12),
-              child: firstSong != null
-                  ? Image.network(firstSong!.coverArtUrl, fit: BoxFit.cover)
-                  : const Icon(Icons.queue_music_rounded, size: 80),
+              iconSize: 64,
             ),
           ),
           const SizedBox(height: 24),
           Text(
             playlist.name,
-            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            'Playlist oleh ${playlist.ownerUsername}',
-            style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            'Playlist oleh ${playlist.ownerUsername} · ${playlist.songCount} lagu',
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
       ),

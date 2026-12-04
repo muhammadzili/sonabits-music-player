@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonabits Admin</title>
+<style>
+  :root { --bg:#0f0f10; --panel:#181818; --line:#2a2a2a; --text:#e6e6e6; --muted:#9a9a9a; --green:#1db954; --red:#e05252; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 22px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  h1 { font-size:17px; margin:0; }
+  h2 { font-size:14px; margin:0 0 12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  main { padding:22px; display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); align-items:start; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, textarea, select { width:100%; background:#101010; border:1px solid var(--line); border-radius:9px; color:var(--text); padding:9px 11px; font-size:13px; font-family:inherit; }
+  textarea { min-height:76px; resize:vertical; }
+  input[type=file] { padding:7px; }
+  button { background:var(--green); color:#06210f; border:0; border-radius:9px; padding:10px 16px; font-weight:700; cursor:pointer; font-size:13px; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:500; }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .row > * { flex:1; }
+  .row > button { flex:0 0 auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .ok { color:var(--green); } .err { color:var(--red); }
+  #log { font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; max-height:180px; overflow:auto; margin-top:10px; }
+  .stat { display:flex; gap:16px; flex-wrap:wrap; font-size:13px; }
+  .stat b { color:var(--green); }
+  .hint { font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  .wide { grid-column:1/-1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sonabits Admin</h1>
+  <div class="row" style="max-width:460px">
+    <input type="password" id="token" placeholder="Admin token" autocomplete="off">
+    <button class="ghost" id="saveToken">Simpan</button>
+    <button id="load">Muat</button>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Status</h2>
+    <div class="stat" id="stats">Belum dimuat.</div>
+    <div class="hint">Token disimpan hanya di sessionStorage browser ini.</div>
+    <div id="log"></div>
+  </section>
+
+  <section>
+    <h2>Upload Lagu</h2>
+    <form id="songForm">
+      <div class="row">
+        <div><label>Judul *</label><input name="title" required></div>
+        <div><label>Artis *</label><input name="artist" required></div>
+      </div>
+      <div class="row">
+        <div><label>Album</label><input name="album"></div>
+        <div><label>Durasi (detik, opsional)</label><input name="duration_sec" type="number" min="0"></div>
+      </div>
+      <label>Lirik (.lrc / sinkron, opsional)</label>
+      <textarea name="lyrics" placeholder="[00:14.19] baris lirik&#10;[00:20.64] baris berikutnya"></textarea>
+      <label>Credits (satu per baris, format: Nama [Peran])</label>
+      <textarea name="credits" placeholder="Matty Healy [Vocals]&#10;George Daniel [Production]"></textarea>
+      <div class="row">
+        <div><label>File audio * (mp3/m4a/wav)</label><input name="audio" type="file" accept="audio/*" required></div>
+        <div><label>Cover (jpg/png)</label><input name="cover" type="file" accept="image/*"></div>
+      </div>
+      <div class="row" style="margin-top:14px"><button type="submit" id="songBtn">Upload lagu</button></div>
+    </form>
+    <div class="hint">Backend meng-transcode otomatis ke MP3 192 kbps + versi 96 kbps untuk Data Saver.</div>
+  </section>
+
+  <section>
+    <h2>Upload Rilis APK (in-app update)</h2>
+    <form id="releaseForm">
+      <div class="row">
+        <div><label>Version name *</label><input name="version_name" placeholder="1.0.6" required></div>
+        <div><label>Version code *</label><input name="version_code" type="number" min="1" required></div>
+      </div>
+      <label>Changelog (satu per baris)</label>
+      <textarea name="changelog" placeholder="Fix bug playback&#10;Tambah fitur update"></textarea>
+      <div class="row">
+        <div><label>Min supported version code</label><input name="min_supported_version_code" type="number" min="0" value="0"></div>
+        <div><label>Wajib update?</label>
+          <select name="is_mandatory"><option value="false">Tidak</option><option value="true">Ya</option></select>
+        </div>
+      </div>
+      <label>File APK *</label><input name="apk" type="file" accept=".apk,application/vnd.android.package-archive" required>
+      <div class="row" style="margin-top:14px"><button type="submit" id="relBtn">Upload rilis</button></div>
+    </form>
+  </section>
+
+  <section class="wide">
+    <h2>Library</h2>
+    <table><thead><tr><th>Judul</th><th>Artis</th><th>Durasi</th><th>Ukuran</th><th>Lirik</th><th></th></tr></thead>
+    <tbody id="songs"><tr><td colspan="6">Tekan Muat.</td></tr></tbody></table>
+  </section>
+
+  <section class="wide">
+    <h2>Rilis</h2>
+    <table><thead><tr><th>Versi</th><th>Code</th><th>Ukuran</th><th>Wajib</th><th>Min</th><th>Dibuat</th></tr></thead>
+    <tbody id="releases"><tr><td colspan="6">Tekan Muat.</td></tr></tbody></table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const tokenInput = $('token');
+const logBox = $('log');
+
+function token() { return tokenInput.value.trim(); }
+function log(msg, cls) {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logBox.prepend(line);
+}
+function headers(extra) {
+  return Object.assign({ 'X-Admin-Token': token() }, extra || {});
+}
+function fmtBytes(n) {
+  if (!n) return '-';
+  const mb = n / 1048576;
+  return mb >= 1 ? mb.toFixed(1) + ' MB' : (n / 1024).toFixed(0) + ' KB';
+}
+function fmtDur(s) {
+  if (!s) return '-';
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+async function api(path, options) {
+  const res = await fetch('/api/v1/admin' + path, Object.assign({ headers: headers() }, options));
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
+  if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+  return data;
+}
+
+async function loadAll() {
+  if (!token()) { log('Isi admin token dulu.', 'err'); return; }
+  try {
+    const stats = await api('/stats');
+    $('stats').innerHTML =
+      `<span>Lagu: <b>${stats.songs}</b></span><span>User: <b>${stats.users}</b></span>` +
+      `<span>Playlist: <b>${stats.playlists}</b></span><span>Rilis: <b>${stats.releases}</b></span>` +
+      `<span>Total play: <b>${stats.total_plays}</b></span><span>Library: <b>${fmtBytes(stats.library_bytes)}</b></span>`;
+
+    const songs = await api('/songs');
+    const tb = $('songs');
+    tb.innerHTML = songs.items.length ? '' : '<tr><td colspan="6">Belum ada lagu.</td></tr>';
+    songs.items.forEach((s) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(s.title)}</td><td>${escapeHtml(s.artist)}</td>` +
+        `<td>${fmtDur(s.duration_sec)}</td><td>${fmtBytes(s.size_bytes)}</td>` +
+        `<td>${s.has_lyrics ? 'ada' : '-'}</td>`;
+      const td = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.className = 'ghost';
+      btn.textContent = 'Hapus';
+      btn.onclick = async () => {
+        if (!confirm('Hapus "' + s.title + '"?')) return;
+        try { await api('/songs/' + s.id, { method: 'DELETE' }); log('Lagu dihapus: ' + s.title, 'ok'); loadAll(); }
+        catch (e) { log('Gagal hapus: ' + e.message, 'err'); }
+      };
+      td.appendChild(btn);
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    });
+
+    const rels = await api('/releases');
+    const rb = $('releases');
+    rb.innerHTML = rels.items.length ? '' : '<tr><td colspan="6">Belum ada rilis.</td></tr>';
+    rels.items.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(r.version_name)}</td><td>${r.version_code}</td>` +
+        `<td>${fmtBytes(r.size_bytes)}</td><td>${r.is_mandatory ? 'ya' : '-'}</td>` +
+        `<td>${r.min_supported_version_code}</td><td>${new Date(r.created_at).toLocaleString()}</td>`;
+      rb.appendChild(tr);
+    });
+    log('Data dimuat.', 'ok');
+  } catch (e) {
+    log('Gagal memuat: ' + e.message, 'err');
+  }
+}
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+$('saveToken').onclick = () => { sessionStorage.setItem('sonabits_admin_token', token()); log('Token disimpan.', 'ok'); };
+$('load').onclick = loadAll;
+
+$('songForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  const fd = new FormData();
+  fd.append('title', form.title.value);
+  fd.append('artist', form.artist.value);
+  fd.append('album', form.album.value);
+  fd.append('duration_sec', form.duration_sec.value);
+  fd.append('lyrics', form.lyrics.value);
+  fd.append('credits', form.credits.value);
+  fd.append('audio', form.audio.files[0]);
+  if (form.cover.files[0]) fd.append('cover', form.cover.files[0]);
+
+  $('songBtn').disabled = true;
+  log('Mengunggah lagu...');
+  try {
+    const data = await api('/songs', { method: 'POST', body: fd });
+    log('Lagu tersimpan: ' + data.song.title, 'ok');
+    form.reset();
+    loadAll();
+  } catch (e) {
+    log('Upload gagal: ' + e.message, 'err');
+  } finally {
+    $('songBtn').disabled = false;
+  }
+};
+
+$('releaseForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  const fd = new FormData();
+  fd.append('version_name', form.version_name.value);
+  fd.append('version_code', form.version_code.value);
+  fd.append('changelog', form.changelog.value);
+  fd.append('is_mandatory', form.is_mandatory.value);
+  fd.append('min_supported_version_code', form.min_supported_version_code.value);
+  fd.append('apk', form.apk.files[0]);
+
+  $('relBtn').disabled = true;
+  log('Mengunggah APK...');
+  try {
+    const data = await api('/releases', { method: 'POST', body: fd });
+    log('Rilis tersimpan: v' + data.release.version_name, 'ok');
+    form.reset();
+    loadAll();
+  } catch (e) {
+    log('Upload rilis gagal: ' + e.message, 'err');
+  } finally {
+    $('relBtn').disabled = false;
+  }
+};
+
+const saved = sessionStorage.getItem('sonabits_admin_token');
+if (saved) { tokenInput.value = saved; loadAll(); }
+</script>
+</body>
+</html>

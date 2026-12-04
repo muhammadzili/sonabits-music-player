@@ -1,7 +1,8 @@
-// lib/services/audio_handler.dart
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/song.dart';
 
 class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
@@ -10,7 +11,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   MyAudioHandler() {
     _player.playbackEventStream.map(_transformEvent).pipe(playbackState);
-    
+
     _player.durationStream.listen((duration) {
       if (duration != null) {
         _updateMediaItemDuration(duration);
@@ -18,41 +19,59 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     });
 
     _loadEmptyPlaylist();
-    _loadPlayerSettings(); // <-- BARU: Memuat pengaturan saat audio handler dimulai
+    _loadPlayerSettings();
   }
-  
-  // --- FUNGSI BARU: Memuat pengaturan dari SharedPreferences ---
+
   Future<void> _loadPlayerSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final bool shuffleEnabled = prefs.getBool('shuffleMode') ?? false;
-    final int repeatModeIndex = prefs.getInt('repeatMode') ?? 0; // 0: none, 1: all, 2: one
-    final bool gaplessPlayback = prefs.getBool('gaplessPlayback') ?? false;
+    final shuffleEnabled = prefs.getBool('shuffleMode') ?? false;
+    final repeat = prefs.getString('repeatMode') ?? 'none';
 
     await _player.setShuffleModeEnabled(shuffleEnabled);
-    await _player.setLoopMode(LoopMode.values[repeatModeIndex]);
-    
-    // Gapless playback di just_audio diatur per-item, jadi kita terapkan saat item dimuat
-    // Untuk saat ini, kita simpan pengaturannya untuk nanti.
+    await _player.setLoopMode(_loopModeFor(repeat));
+  }
+
+  static LoopMode _loopModeFor(String value) {
+    switch (value) {
+      case 'one':
+        return LoopMode.one;
+      case 'all':
+        return LoopMode.all;
+      default:
+        return LoopMode.off;
+    }
+  }
+
+  static String _repeatValueFor(AudioServiceRepeatMode mode) {
+    switch (mode) {
+      case AudioServiceRepeatMode.one:
+        return 'one';
+      case AudioServiceRepeatMode.all:
+      case AudioServiceRepeatMode.group:
+        return 'all';
+      case AudioServiceRepeatMode.none:
+        return 'none';
+    }
   }
 
   void _updateMediaItemDuration(Duration duration) {
     final index = _player.currentIndex;
-    if (index == null || index >= queue.value.length) return;
-    
-    final mediaItem = queue.value[index];
-    if (mediaItem.duration != duration) {
-      final updatedMediaItem = mediaItem.copyWith(duration: duration);
-      queue.value[index] = updatedMediaItem;
-      this.mediaItem.add(updatedMediaItem);
-      queue.add(queue.value);
-    }
+    final items = queue.value;
+    if (index == null || index < 0 || index >= items.length) return;
+    if (items[index].duration == duration) return;
+
+    // Jangan mutasi list queue secara langsung: queue.value bisa unmodifiable.
+    final updated = List<MediaItem>.from(items);
+    updated[index] = updated[index].copyWith(duration: duration);
+    queue.add(updated);
+    mediaItem.add(updated[index]);
   }
 
   Future<void> _loadEmptyPlaylist() async {
     try {
       await _player.setAudioSource(_playlist);
     } catch (e) {
-      print("Error: $e");
+      debugPrint('setAudioSource: $e');
     }
   }
 
@@ -64,11 +83,9 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   AudioSource _createAudioSource(MediaItem mediaItem) {
-    Uri uri = mediaItem.extras?['isLocal'] == true
+    final uri = mediaItem.extras?['isLocal'] == true
         ? Uri.file(mediaItem.id)
         : Uri.parse(mediaItem.id);
-    
-    // Terapkan pengaturan gapless playback jika aktif
     return AudioSource.uri(uri, tag: mediaItem);
   }
 
@@ -86,20 +103,20 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> skipToPrevious() => _player.seekToPrevious();
-  
+
   @override
   Future<void> stop() async {
+    // JANGAN dispose player di sini. Dulu ini bikin playback mati permanen:
+    // setelah stop(), playSong() berikutnya tidak pernah bisa jalan.
     await _player.stop();
-    await _player.dispose(); // <-- PERBAIKAN: Hentikan service sepenuhnya
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
     await _player.seek(Duration.zero, index: index);
-    play();
+    await play();
   }
 
-  // --- FUNGSI BARU: Mengatur mode acak ---
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
     final enabled = shuffleMode == AudioServiceShuffleMode.all;
@@ -108,33 +125,17 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await prefs.setBool('shuffleMode', enabled);
   }
 
-  // --- FUNGSI BARU: Mengatur mode ulang ---
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    await _player.setLoopMode(switch (repeatMode) {
+      AudioServiceRepeatMode.one => LoopMode.one,
+      AudioServiceRepeatMode.all ||
+      AudioServiceRepeatMode.group =>
+        LoopMode.all,
+      AudioServiceRepeatMode.none => LoopMode.off,
+    });
     final prefs = await SharedPreferences.getInstance();
-    switch (repeatMode) {
-      case AudioServiceRepeatMode.none:
-        await _player.setLoopMode(LoopMode.off);
-        await prefs.setInt('repeatMode', 0);
-        break;
-      case AudioServiceRepeatMode.one:
-        await _player.setLoopMode(LoopMode.one);
-        await prefs.setInt('repeatMode', 2);
-        break;
-      case AudioServiceRepeatMode.all:
-      case AudioServiceRepeatMode.group:
-        await _player.setLoopMode(LoopMode.all);
-        await prefs.setInt('repeatMode', 1);
-        break;
-    }
-  }
-  
-  // --- FUNGSI BARU: Mengatur gapless playback (disimpan untuk referensi) ---
-  Future<void> setGaplessPlayback(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('gaplessPlayback', enabled);
-    // Note: Penerapan gapless butuh reload playlist atau di-handle saat audio source dibuat.
-    // Untuk saat ini, kita hanya simpan nilainya. Efeknya akan terasa di sesi berikutnya.
+    await prefs.setString('repeatMode', _repeatValueFor(repeatMode));
   }
 
   PlaybackState _transformEvent(PlaybackEvent event) {
@@ -163,7 +164,6 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: event.currentIndex,
-      // --- BARU: Mengirim status shuffle dan repeat ke UI ---
       shuffleMode: _player.shuffleModeEnabled
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
@@ -176,15 +176,26 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 }
 
-MediaItem songToMediaItem(Song song) {
+MediaItem songToMediaItem(Song song, {bool lowQuality = false}) {
+  final localPath = song.localPath;
+  final cover = song.localCoverPath;
+
+  Uri? artUri;
+  if (cover != null && cover.isNotEmpty) {
+    artUri = Uri.file(cover);
+  } else if (song.hasCover) {
+    artUri = Uri.tryParse(song.coverArtUrl);
+  }
+
   return MediaItem(
-    id: song.localPath ?? song.songUrl,
-    album: song.artist,
+    id: localPath ?? song.streamUrl(lowQuality: lowQuality),
+    album: song.album ?? song.artist,
     title: song.title,
     artist: song.artist,
-    artUri: Uri.parse(song.localCoverPath != null ? 'file://${song.localCoverPath}' : song.coverArtUrl),
+    duration: song.durationSec > 0 ? Duration(seconds: song.durationSec) : null,
+    artUri: artUri,
     extras: {
-      'isLocal': song.localPath != null,
+      'isLocal': localPath != null,
       'originalId': song.id,
     },
   );

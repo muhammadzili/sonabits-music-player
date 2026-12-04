@@ -1,0 +1,33 @@
+# Flutter/Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android
+android/key.properties
+android/.gradle/
+android/app/release/
+android/local.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+
+# Env & rilis lokal
+.env
+.env.*
+!.env.example
+*.apk
+*.aab
+
+# Backend
+backend/target/
+backend/.env

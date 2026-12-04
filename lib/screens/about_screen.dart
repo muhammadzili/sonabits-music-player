@@ -1,25 +1,12 @@
-// lib/screens/about_screen.dart
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+
+import '../core/app_config.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  // Helper function untuk membuka URL
-  Future<void> _launchURL(String url, BuildContext context) async {
-    final Uri uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Tidak bisa membuka $url')),
-        );
-      }
-    }
-  }
-
-  // Helper function untuk menampilkan dialog lisensi
   void _showLicenseDialog(BuildContext context) {
-    const String licenseText = """
+    const licenseText = '''
 MIT License
 
 Copyright (c) 2025 Muhammad Zili
@@ -41,11 +28,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-""";
+''';
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         title: const Text('Lisensi MIT'),
         content: const SingleChildScrollView(
           child: Text(
@@ -55,7 +42,7 @@ SOFTWARE.
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Tutup'),
           ),
         ],
@@ -67,11 +54,9 @@ SOFTWARE.
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tentang Aplikasi'),
-      ),
+      appBar: AppBar(title: const Text('Tentang Aplikasi')),
       body: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(24),
         child: Column(
           children: [
             Expanded(
@@ -92,33 +77,43 @@ SOFTWARE.
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Versi 1.0.5', // --- PERUBAHAN VERSI ---
+                    'Versi ${AppConfig.versionName} (${AppConfig.versionCode})',
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 24),
-                  Text(
-                    'Dibuat dengan ❤️ oleh:',
-                    style: theme.textTheme.bodyMedium,
-                  ),
+                  Text('Dibuat oleh:', style: theme.textTheme.bodyMedium),
                   const SizedBox(height: 4),
                   Text(
                     'Muhammad Zili',
                     style: theme.textTheme.titleLarge
                         ?.copyWith(fontWeight: FontWeight.w600),
                   ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
-            // --- TOMBOL-TOMBOL BARU ---
             FilledButton.icon(
-              icon: const Icon(Icons.code_rounded),
-              label: const Text('Lihat di GitHub'),
+              icon: const Icon(Icons.info_outline_rounded),
+              label: const Text('Tentang Sonabits'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
               ),
-              onPressed: () => _launchURL(
-                  'https://github.com/muhammadzili/sonabits-music-player',
-                  context),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Sonabits'),
+                  content: Text(
+                    'Sonabits ${AppConfig.versionName}\n\n'
+                    'Aplikasi streaming musik milik Muhammad Zili.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Tutup'),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             TextButton(

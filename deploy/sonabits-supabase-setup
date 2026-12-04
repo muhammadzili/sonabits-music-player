@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Terapkan skema Supabase lalu pindahkan backend dari Postgres staging ke Supabase.
+# Pakai: sonabits-supabase-setup "<DATABASE_URL>"
+set -euo pipefail
+
+URL="${1:-}"
+if [ -z "$URL" ]; then
+  echo "usage: sonabits-supabase-setup '<postgres://... DATABASE_URL>'" >&2
+  exit 1
+fi
+
+SQL=/root/sonabits-work/sonabits-music-player/db/sonabits_supabase_setup.sql
+EXTRA_SQL=/root/sonabits-work/sonabits-music-player/db/extra_songs.sql
+EXTRA_SQL_2=/root/sonabits-work/sonabits-music-player/db/extra_songs_2.sql
+ENV=/etc/sonabits/sonabits.env
+
+echo "== 1/4 apply schema =="
+psql "$URL" -v ON_ERROR_STOP=1 -f "$SQL" | tail -6
+for extra in "$EXTRA_SQL" "$EXTRA_SQL_2"; do
+  if [ -f "$extra" ]; then
+    echo "== 1b/4 apply $(basename "$extra") =="
+    psql "$URL" -v ON_ERROR_STOP=1 -f "$extra" | tail -3
+  fi
+done
+
+echo "== 2/4 switch DATABASE_URL =="
+cp -n "$ENV" "$ENV.bak-staging" 2>/dev/null || true
+awk -v u="$URL" 'BEGIN{FS=OFS="="} /^DATABASE_URL=/{print "DATABASE_URL=" u; next} {print}' "$ENV" > "$ENV.tmp"
+mv "$ENV.tmp" "$ENV"
+chmod 600 "$ENV"
+grep -c '^DATABASE_URL=' "$ENV" >/dev/null
+
+echo "== 3/4 restart backend =="
+systemctl restart sonabits-api
+sleep 2
+curl -fsS http://127.0.0.1:32010/healthz; echo
+curl -sS http://127.0.0.1:32010/api/v1/songs | jq -c '{total, songs: [.items[].title]}'
+
+echo "== 4/4 cek RLS pakai publishable key (harus ditolak) =="
+PUB=$(grep '^SUPABASE_PUBLISHABLE_KEY=' /etc/sonabits/supabase.env | cut -d= -f2-)
+curl -sS -o /tmp/rls-check.json -w 'http %{http_code}\n' \
+  "https://ohewxdnorjyiobflvhnf.supabase.co/rest/v1/sb_songs?select=id&limit=1" \
+  -H "apikey: $PUB"
+head -c 200 /tmp/rls-check.json; echo

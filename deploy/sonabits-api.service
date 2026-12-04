@@ -1,0 +1,41 @@
+[Unit]
+Description=Sonabits API (Rust backend)
+Documentation=https://music.lubu.biz.id
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sonabits
+Group=sonabits
+WorkingDirectory=/opt/sonabits
+EnvironmentFile=/etc/sonabits/sonabits.env
+ExecStart=/opt/sonabits/sonabits-api
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+LimitNOFILE=65536
+UMask=0077
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/sonabits
+
+[Install]
+WantedBy=multi-user.target

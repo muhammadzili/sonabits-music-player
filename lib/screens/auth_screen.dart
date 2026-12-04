@@ -1,8 +1,28 @@
-// lib/screens/auth_screen.dart
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:provider/provider.dart';
+
+import '../core/api_exception.dart';
+import '../core/auth_service.dart';
+
+const _privacyText = '''
+Sonabits menyimpan email, username, hash password (Argon2id), dan playlist milikmu.
+Password asli tidak pernah disimpan. Token login disimpan terenkripsi di perangkat.
+
+Lagu di-stream dari server Sonabits; riwayat pemutaran hanya disimpan di perangkat.
+Data tidak dijual atau dibagikan ke pihak ketiga.
+
+Untuk menghapus akun, hubungi operator Sonabits.
+''';
+
+const _termsText = '''
+Sonabits adalah pemutar musik pribadi. Gunakan hanya untuk konten yang kamu berhak akses.
+
+Dilarang menyebarluaskan ulang lagu, menjual akses, atau memakai layanan untuk aktivitas ilegal.
+Musik tetap milik artis dan label masing-masing.
+
+Layanan disediakan apa adanya; fitur bisa berubah tanpa pemberitahuan.
+''';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -13,70 +33,14 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   bool _isLogin = true;
+  bool _isLoading = false;
+  bool _obscure = true;
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _usernameController = TextEditingController();
-  bool _isLoading = false;
 
-  // FUNGSI BARU: Untuk membuka URL
-  Future<void> _launchURL(String url) async {
-    final Uri uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      // Gagal membuka URL
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Tidak bisa membuka $url')),
-        );
-      }
-    }
-  }
-
-  Future<void> _performAuth() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() { _isLoading = true; });
-      try {
-        if (_isLogin) {
-          await Supabase.instance.client.auth.signInWithPassword(
-            email: _emailController.text.trim(),
-            password: _passwordController.text.trim(),
-          );
-        } else {
-          final response = await Supabase.instance.client.auth.signUp(
-            email: _emailController.text.trim(),
-            password: _passwordController.text.trim(),
-            data: {'username': _usernameController.text.trim()},
-          );
-          if (response.user != null && mounted) {
-             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Registrasi berhasil! Silakan cek email untuk verifikasi.')),
-            );
-            setState(() { _isLogin = true; });
-          }
-        }
-        if (mounted) {
-            Navigator.of(context).pushReplacementNamed('/main');
-        }
-      } on AuthException catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: ${e.message}')),
-          );
-        }
-      } catch (e) {
-         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Terjadi kesalahan tidak terduga: $e')),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() { _isLoading = false; });
-        }
-      }
-    }
-  }
-  
   @override
   void dispose() {
     _emailController.dispose();
@@ -85,146 +49,230 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
+  void _showPolicy(String title, String body) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(body)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _passwordError(String? value) {
+    if (value == null || value.length < 8) {
+      return 'Password minimal 8 karakter';
+    }
+    if (!value.contains(RegExp(r'[A-Za-z]')) ||
+        !value.contains(RegExp(r'[0-9]'))) {
+      return 'Password harus ada huruf dan angka';
+    }
+    return null;
+  }
+
+  Future<void> _submit() async {
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
+
+    final auth = context.read<AuthService>();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    try {
+      if (_isLogin) {
+        await auth.login(email, password);
+      } else {
+        await auth.register(email, password, _usernameController.text.trim());
+      }
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed('/main');
+    } on ApiException catch (e) {
+      _showError(e.message);
+    } catch (e) {
+      _showError('Terjadi kesalahan. Coba lagi.');
+      debugPrint('auth error: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Header
-                // PERUBAHAN: Ikon diubah menjadi gambar dari assets
                 Image.asset(
                   'assets/icon/sona.png',
-                  width: 60,
-                  height: 60,
+                  width: 64,
+                  height: 64,
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(height: 16),
                 Text(
                   _isLogin ? 'Selamat Datang Kembali' : 'Buat Akun Baru',
-                  style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+                  style: theme.textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
                 ),
+                const SizedBox(height: 4),
                 Text(
-                  _isLogin ? 'Login untuk melanjutkan ke Sonabits' : 'Isi data untuk memulai',
-                  style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  _isLogin
+                      ? 'Login untuk lanjut ke Sonabits'
+                      : 'Isi data untuk mulai mendengarkan',
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 40),
-
-                // Form
+                const SizedBox(height: 32),
                 Form(
                   key: _formKey,
                   child: AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
+                    duration: const Duration(milliseconds: 250),
                     child: Column(
                       children: [
                         if (!_isLogin)
                           TextFormField(
                             controller: _usernameController,
+                            textInputAction: TextInputAction.next,
+                            maxLength: 24,
                             decoration: const InputDecoration(
                               labelText: 'Username',
                               prefixIcon: Icon(Icons.person_outline_rounded),
+                              counterText: '',
                             ),
                             validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Username tidak boleh kosong';
+                              final v = value?.trim() ?? '';
+                              if (v.length < 3) {
+                                return 'Username minimal 3 karakter';
+                              }
+                              if (!RegExp(r'^[A-Za-z0-9_]+$').hasMatch(v)) {
+                                return 'Hanya huruf, angka, underscore';
                               }
                               return null;
                             },
                           ),
-                        const SizedBox(height: 16),
+                        if (!_isLogin) const SizedBox(height: 12),
                         TextFormField(
                           controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
                           decoration: const InputDecoration(
                             labelText: 'Email',
                             prefixIcon: Icon(Icons.email_outlined),
                           ),
-                          keyboardType: TextInputType.emailAddress,
                           validator: (value) {
-                            if (value == null || !value.contains('@')) {
+                            final v = value?.trim() ?? '';
+                            if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                .hasMatch(v)) {
                               return 'Masukkan email yang valid';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         TextFormField(
                           controller: _passwordController,
-                          decoration: const InputDecoration(
+                          obscureText: _obscure,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
                             labelText: 'Password',
-                            prefixIcon: Icon(Icons.lock_outline_rounded),
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
+                              icon: Icon(_obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined),
+                            ),
                           ),
-                          obscureText: true,
-                          validator: (value) {
-                            if (value == null || value.length < 6) {
-                              return 'Password minimal 6 karakter';
-                            }
-                            return null;
-                          },
+                          validator: _passwordError,
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
-                
-                // PENAMBAHAN: Teks Kebijakan Privasi dan Syarat Ketentuan
-                if (!_isLogin)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16.0),
-                    child: RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                        children: [
-                          const TextSpan(text: 'Dengan mengklik Register, saya menyetujui '),
-                          TextSpan(
-                            text: 'Kebijakan Privasi',
-                            style: TextStyle(color: theme.colorScheme.primary, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => _launchURL('https://sona.mzili.my.id/kebijakan-privasi'),
-                          ),
-                          const TextSpan(text: ' dan '),
-                          TextSpan(
-                            text: 'Syarat Ketentuan',
-                            style: TextStyle(color: theme.colorScheme.primary, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => _launchURL('https://sona.mzili.my.id/syarat-ketentuan'),
-                          ),
-                        ],
+                if (!_isLogin) ...[
+                  const SizedBox(height: 20),
+                  RichText(
+                    textAlign: TextAlign.center,
+                    text: TextSpan(
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
+                      children: [
+                        const TextSpan(text: 'Dengan mendaftar, saya setuju '),
+                        TextSpan(
+                          text: 'Kebijakan Privasi',
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            decoration: TextDecoration.underline,
+                          ),
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () =>
+                                _showPolicy('Kebijakan Privasi', _privacyText),
+                        ),
+                        const TextSpan(text: ' dan '),
+                        TextSpan(
+                          text: 'Syarat & Ketentuan',
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            decoration: TextDecoration.underline,
+                          ),
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () =>
+                                _showPolicy('Syarat & Ketentuan', _termsText),
+                        ),
+                        const TextSpan(text: '.'),
+                      ],
                     ),
                   ),
-
-                // Tombol Aksi
-                _isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: _performAuth,
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                          ),
-                          child: Text(_isLogin ? 'LOGIN' : 'REGISTER'),
-                        ),
-                      ),
-                
-                // Tombol untuk beralih
+                ],
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _isLoading ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    child: _isLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(_isLogin ? 'LOGIN' : 'REGISTER'),
+                  ),
+                ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(_isLogin ? 'Belum punya akun?' : 'Sudah punya akun?'),
                     TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _isLogin = !_isLogin;
-                        });
-                      },
+                      onPressed: _isLoading
+                          ? null
+                          : () => setState(() => _isLogin = !_isLogin),
                       child: Text(_isLogin ? 'Daftar' : 'Login'),
                     ),
                   ],

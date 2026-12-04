@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Build + deploy backend Sonabits ke host ini.
+set -euo pipefail
+
+cd /root/sonabits-work/backend
+cargo build --release
+install -d -m 0755 -o root -g root /opt/sonabits
+install -m 0755 target/release/sonabits-api /opt/sonabits/sonabits-api
+systemctl restart sonabits-api
+sleep 1
+curl -fsS http://127.0.0.1:32010/healthz && echo
+systemctl --no-pager --lines=3 status sonabits-api

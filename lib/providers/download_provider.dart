@@ -1,126 +1,136 @@
-// lib/providers/download_provider.dart
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:dio/dio.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/api_client.dart';
+import '../core/api_exception.dart';
 import '../models/song.dart';
 
 class DownloadProvider with ChangeNotifier {
-  final Dio _dio;
-  List<Song> _downloadedSongs = [];
-  List<Song> get downloadedSongs => _downloadedSongs;
+  final List<Song> _downloadedSongs = [];
+  List<Song> get downloadedSongs => List.unmodifiable(_downloadedSongs);
 
-  DownloadProvider()
-      : _dio = Dio(BaseOptions(
-          connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(minutes: 5),
-        )) {
+  DownloadProvider() {
     loadDownloadedSongs();
   }
 
   Future<void> loadDownloadedSongs() async {
     final prefs = await SharedPreferences.getInstance();
-    final downloadedJson = prefs.getStringList('downloaded_songs') ?? [];
-    _downloadedSongs = downloadedJson
-        .map((json) => Song.fromMap(jsonDecode(json)))
-        .toList();
+    final raw = prefs.getStringList('downloaded_songs') ?? [];
+    _downloadedSongs.clear();
+    for (final item in raw) {
+      try {
+        final decoded = jsonDecode(item);
+        if (decoded is! Map) continue;
+        final song = Song.fromMap(Map<String, dynamic>.from(decoded));
+        final path = song.localPath;
+        // Buang metadata kalau file-nya sudah tidak ada (mis. dibersihkan OS).
+        if (path != null && await File(path).exists()) {
+          _downloadedSongs.add(song);
+        }
+      } catch (e) {
+        debugPrint('downloaded_songs parse: $e');
+      }
+    }
     notifyListeners();
   }
 
   Future<void> _saveDownloadedSongs() async {
     final prefs = await SharedPreferences.getInstance();
-    final downloadedJson = _downloadedSongs
-        .map((song) => jsonEncode(song.toMap()))
-        .toList();
-    await prefs.setStringList('downloaded_songs', downloadedJson);
+    await prefs.setStringList(
+      'downloaded_songs',
+      _downloadedSongs.map((song) => jsonEncode(song.toMap())).toList(),
+    );
   }
 
-  bool isDownloaded(String songId) {
-    return _downloadedSongs.any((s) => s.id == songId);
-  }
+  bool isDownloaded(String songId) =>
+      _downloadedSongs.any((s) => s.id == songId);
 
-  Future<void> downloadSong(Song song, Function(double) onProgress) async {
+  /// URL audio sudah bertanda tangan (12 jam), jadi tidak perlu header auth.
+  Future<void> downloadSong(
+    Song song,
+    Function(double) onProgress, {
+    bool lowQuality = false,
+  }) async {
     if (isDownloaded(song.id)) return;
 
-    final dir = await getApplicationDocumentsDirectory();
-    final songFilePath = '${dir.path}/${song.id}.mp3';
-    final coverFilePath = '${dir.path}/${song.id}.jpg';
+    final url = song.streamUrl(lowQuality: lowQuality);
+    if (url.trim().isEmpty) {
+      throw ApiException('URL lagu tidak tersedia.');
+    }
+
+    final root = await getApplicationDocumentsDirectory();
+    final audioDir = Directory('${root.path}/sonabits');
+    if (!await audioDir.exists()) {
+      await audioDir.create(recursive: true);
+    }
+    final songFilePath = '${audioDir.path}/${song.id}.mp3';
+    final coverFilePath = '${audioDir.path}/${song.id}.jpg';
 
     try {
-      await _dio.download(
-        song.songUrl,
+      await ApiClient.instance.downloadToFile(
+        url,
         songFilePath,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
+        onProgress: (received, total) {
+          if (total > 0) {
             onProgress((received / total) * 0.95);
           }
         },
       );
 
-      await _dio.download(song.coverArtUrl, coverFilePath);
+      String? savedCover;
+      if (song.hasCover) {
+        try {
+          await ApiClient.instance
+              .downloadToFile(song.coverArtUrl, coverFilePath);
+          savedCover = coverFilePath;
+        } catch (e) {
+          debugPrint('cover download skipped: $e');
+        }
+      }
+
       onProgress(1.0);
 
-      final downloadedSong = Song(
-        id: song.id,
-        title: song.title,
-        artist: song.artist,
-        songUrl: song.songUrl,
-        coverArtUrl: song.coverArtUrl,
-        lyrics: song.lyrics,
+      final downloaded = song.copyWith(
         localPath: songFilePath,
-        localCoverPath: coverFilePath,
+        localCoverPath: savedCover,
       );
 
-      _downloadedSongs.add(downloadedSong);
+      _downloadedSongs.removeWhere((s) => s.id == song.id);
+      _downloadedSongs.add(downloaded);
       await _saveDownloadedSongs();
       notifyListeners();
     } catch (e) {
-      print('Error downloading song: $e');
-      final songFile = File(songFilePath);
-      if (await songFile.exists()) {
-        await songFile.delete();
+      for (final path in [songFilePath, coverFilePath]) {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+        }
       }
-      final coverFile = File(coverFilePath);
-      if (await coverFile.exists()) {
-        await coverFile.delete();
-      }
-      throw Exception('Gagal mengunduh lagu. Periksa koneksi internet Anda.');
+      if (e is ApiException) rethrow;
+      throw ApiException('Gagal mengunduh lagu. Periksa koneksi internet.');
     }
   }
 
-  // FUNGSI BARU: Untuk menghapus lagu yang sudah diunduh
   Future<void> deleteSong(String songId) async {
-    try {
-      // Cari lagu di dalam list
-      final songToDelete = _downloadedSongs.firstWhere((s) => s.id == songId);
+    final index = _downloadedSongs.indexWhere((s) => s.id == songId);
+    if (index < 0) return;
+    final song = _downloadedSongs[index];
 
-      // Hapus file lagu dari penyimpanan
-      if (songToDelete.localPath != null) {
-        final songFile = File(songToDelete.localPath!);
-        if (await songFile.exists()) {
-          await songFile.delete();
+    for (final path in [song.localPath, song.localCoverPath]) {
+      if (path != null && path.isNotEmpty) {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
         }
       }
-
-      // Hapus file gambar dari penyimpanan
-      if (songToDelete.localCoverPath != null) {
-        final coverFile = File(songToDelete.localCoverPath!);
-        if (await coverFile.exists()) {
-          await coverFile.delete();
-        }
-      }
-
-      // Hapus lagu dari list
-      _downloadedSongs.removeWhere((s) => s.id == songId);
-      // Simpan perubahan ke SharedPreferences
-      await _saveDownloadedSongs();
-      // Beri tahu UI untuk update
-      notifyListeners();
-    } catch (e) {
-      print('Error deleting song: $e');
-      // Bisa tambahkan error handling jika diperlukan
     }
+
+    _downloadedSongs.removeAt(index);
+    await _saveDownloadedSongs();
+    notifyListeners();
   }
 }

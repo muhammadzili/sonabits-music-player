@@ -1,6 +1,8 @@
-// lib/screens/splash_screen.dart
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_config.dart';
+import '../core/auth_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -17,16 +19,11 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _redirect() async {
-    // Tunggu sebentar untuk efek splash screen
-    await Future.delayed(const Duration(seconds: 2));
+    await Future<void>.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
-
-    final session = Supabase.instance.client.auth.currentSession;
-    if (session != null) {
-      Navigator.of(context).pushReplacementNamed('/main');
-    } else {
-      Navigator.of(context).pushReplacementNamed('/auth');
-    }
+    final auth = context.read<AuthService>();
+    Navigator.of(context)
+        .pushReplacementNamed(auth.isLoggedIn ? '/main' : '/auth');
   }
 
   @override
@@ -34,12 +31,27 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
       body: Center(
-        // --- PERUBAHAN: Hanya menampilkan logo berwarna putih ---
-        child: Image.asset(
-          'assets/icon/sona.png',
-          width: 90, // Sedikit diperbesar agar lebih terlihat
-          height: 90,
-          color: Colors.white, // Logo diubah menjadi warna putih
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Image.asset(
+              'assets/icon/sona.png',
+              width: 96,
+              height: 96,
+              color: Colors.white,
+            ),
+            const SizedBox(height: 24),
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(height: 40),
+            Text(
+              'Sonabits ${AppConfig.versionName}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
         ),
       ),
     );

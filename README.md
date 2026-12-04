@@ -1,82 +1,143 @@
-# Sonabits Music Player
+<div align="center">
 
-![Sonabits Logo](assets/icon/sona.png)
+<img src="assets/icon/sona.png" width="96" alt="Sonabits" />
 
-Sonabits adalah aplikasi pemutar musik streaming modern yang dibangun menggunakan Flutter. Aplikasi ini memungkinkan pengguna untuk mendengarkan musik secara online, mengunduhnya untuk didengarkan secara offline, membuat playlist pribadi, dan menikmati lirik lagu yang tersinkronisasi.
+# Sonabits
 
-## ✨ Fitur Utama
+**Pemutar musik streaming yang ringan untuk Android — backend sendiri, aplikasi tidak pernah menyentuh database langsung.**
 
-- **🎵 Streaming Musik**: Putar lagu favoritmu secara langsung dari server.
-- **🔐 Autentikasi Pengguna**: Sistem registrasi dan login yang aman menggunakan Supabase Auth.
-- **🔍 Pencarian Lagu**: Cari lagu berdasarkan judul dengan mudah.
-- **❤️ Playlist Pribadi**: Buat playlist tanpa batas dan tambahkan lagu favoritmu.
-- **📥 Mode Offline**: Unduh lagu untuk didengarkan kapan saja tanpa koneksi internet.
-- **🎤 Lirik Sinkron**: Tampilkan lirik yang berjalan sesuai dengan waktu lagu (format .lrc).
-- **🎨 UI Modern & Responsif**: Tampilan yang bersih dan menarik dengan Material 3, serta animasi yang halus.
-- **⚙️ Pengaturan Fleksibel**: Atur kualitas pemutaran (Data Saver) dan durasi crossfade antar lagu.
-- **🗑️ Manajemen Penyimpanan**: Hapus lagu yang sudah diunduh untuk menghemat ruang.
+[![Release](https://img.shields.io/github/v/release/muhammadzili/sonabits-music-player?style=flat-square&color=1DB954)](https://github.com/muhammadzili/sonabits-music-player/releases/latest)
+[![License](https://img.shields.io/github/license/muhammadzili/sonabits-music-player?style=flat-square)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white)
+![App](https://img.shields.io/badge/app-Flutter%20%2F%20Dart-02569B?style=flat-square&logo=flutter&logoColor=white)
+![Backend](https://img.shields.io/badge/backend-Rust%20%C2%B7%20axum-000000?style=flat-square&logo=rust&logoColor=white)
+![Database](https://img.shields.io/badge/database-PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 
-## 🛠️ Teknologi & Library yang Digunakan
+</div>
 
-- **Framework**: Flutter 3
-- **Bahasa**: Dart
-- **Backend & Database**: Supabase (Auth, Realtime Database, Storage)
-- **Manajemen State**: Provider
-- **Pemutar Audio**: `audioplayers`
-- **Networking**: `dio` (untuk mengunduh lagu)
-- **Penyimpanan Lokal**: `shared_preferences` & `path_provider`
-- **UI & Animasi**:
-  - `google_fonts`
-  - `marquee` (untuk teks berjalan)
-  - `url_launcher` (untuk membuka link eksternal)
+---
 
-## 🚀 Cara Menjalankan Proyek
+## Unduh aplikasi
 
-Untuk menjalankan proyek ini di komputermu, ikuti langkah-langkah berikut:
+| | |
+|---|---|
+| **Halaman unduh** | https://music.lubu.biz.id/app |
+| **APK langsung** | https://music.lubu.biz.id/app/download |
+| **Rilis GitHub** | https://github.com/muhammadzili/sonabits-music-player/releases/latest |
 
-1.  **Clone Repositori**
-    ```bash
-    git clone [https://github.com/muhammadzili/sonabits-music-player.git](https://github.com/muhammadzili/sonabits-music-player.git)
-    cd sonabits-music-player
-    ```
+APK disediakan dalam satu varian (arm64-v8a), sudah ditandatangani, ukuran ±16 MB.
+Aplikasi punya fitur update di dalam aplikasi: unduh APK, verifikasi sha256, lalu
+pemasangan lewat installer Android tanpa keluar ke browser.
 
-2.  **Install Dependencies**
-    Pastikan kamu sudah menginstal Flutter SDK. Jalankan perintah berikut di terminal:
-    ```bash
-    flutter pub get
-    ```
+## Fitur
 
-3.  **Konfigurasi Supabase**
-    - Buka file `lib/main.dart`.
-    - Ganti placeholder `YOUR_SUPABASE_URL` dan `YOUR_SUPABASE_ANON_KEY` dengan kredensial dari proyek Supabase-mu.
-    ```dart
-    // lib/main.dart
+- **Streaming musik** dengan latar belakang aktif dan notifikasi pemutar (play/pause/next).
+- **Lirik sinkron** yang bisa di-tap untuk melompat ke bagian lagu, di-center otomatis.
+- **Pencarian** lagu dan artis, halaman detail artis, playlist pribadi dan publik.
+- **Unduh untuk offline** dengan pilihan kualitas, plus **Data Saver** (96 kbps) yang
+  berlaku langsung ke lagu yang sedang diputar.
+- **Mode acak & ulang** (off / semua / satu lagu) yang tersimpan antar sesi.
+- **Update di dalam aplikasi** wajib/opsional + verifikasi sha256.
+- Tema gelap Material 3, beranda bergaya grid dengan kartu sorotan.
 
-    await Supabase.initialize(
-      url: 'YOUR_SUPABASE_URL',
-      anonKey: 'YOUR_SUPABASE_ANON_KEY',
-    );
-    ```
+## Arsitektur
 
-4.  **Jalankan Aplikasi**
-    Hubungkan perangkat atau jalankan emulator, lalu gunakan perintah:
-    ```bash
-    flutter run
-    ```
+```text
+Flutter app  ──HTTPS──▶  API (Rust · axum)  ──SQL──▶  PostgreSQL
+     │                        │
+     │                        ├─ berkas audio & cover di disk
+     │                        └─ URL bertanda tangan berumur pendek
+     └── tidak ada kredensial database di aplikasi
+```
 
-## 🎵 Mengunggah Musik (Opsional)
+- **Aplikasi** (Flutter) hanya berbicara dengan API: tidak ada kredensial database,
+  tidak ada akses tabel langsung. Token disimpan di penyimpanan aman perangkat.
+- **API** menangani autentikasi, katalog, playlist, media, dan rilis aplikasi.
+- **Media** disajikan lewat URL bertanda tangan yang kedaluwarsa, mendukung HTTP Range
+  untuk seek.
+- **Database** dibuat lewat skrip SQL di `db/` (tabel, RLS terkunci, data contoh).
 
-Proyek ini menyertakan file `upload-music.html` untuk mempermudah proses pengunggahan file musik, gambar sampul, dan lirik ke Supabase Storage serta menambahkan datanya ke tabel `songs`.
+## Struktur repositori
 
-1.  Buka file `upload-music.html` di browser.
-2.  Masukkan kredensial Supabase (URL & Anon Key).
-3.  Isi detail lagu dan pilih file yang akan diunggah.
-4.  Klik tombol "Upload" untuk memulai proses.
+```text
+lib/          aplikasi Flutter (screens, widgets, providers, services, core)
+android/      konfigurasi Android (manifest, installer APK, izin notifikasi)
+backend/      API Rust (axum + sqlx), panel admin statis, contoh .env
+db/           skrip SQL: skema + seed lagu
+deploy/       unit systemd, skrip deploy, skrip migrasi database
+assets/       ikon dan aset aplikasi
+```
 
-## 👤 Author
+## Menjalankan backend
 
-- **Muhammad Zili** - [muhammadzili](https://github.com/muhammadzili)
+```bash
+cd backend
+cp .env.example .env         # isi DATABASE_URL, JWT_SECRET, ADMIN_TOKEN
+cargo build --release
+./target/release/sonabits-api
+```
 
-## 📄 Lisensi
+Variabel penting (lihat `backend/.env.example` untuk daftar lengkap):
 
-Proyek ini dilisensikan di bawah Lisensi MIT - lihat file [LICENSE](LICENSE) untuk detailnya.
+| Variabel | Keterangan |
+|---|---|
+| `DATABASE_URL` | connection string PostgreSQL |
+| `JWT_SECRET` | minimal 32 karakter acak |
+| `ADMIN_TOKEN` | minimal 24 karakter, untuk panel unggah |
+| `PUBLIC_BASE_URL` | URL publik API |
+| `MEDIA_DIR`, `RELEASES_DIR` | lokasi berkas audio/cover dan APK rilis |
+| `ACCESS_TTL_SECS`, `REFRESH_TTL_SECS`, `MEDIA_TTL_SECS` | masa berlaku token |
+
+### Database
+
+Jalankan berurutan di SQL editor PostgreSQL:
+
+1. `db/sonabits_supabase_setup.sql` — skema, RLS, seed awal.
+2. `db/extra_songs.sql`, `db/extra_songs_2.sql`, `db/extra_songs_3.sql`, `db/extra_songs_4.sql` — tambahan lagu.
+
+## Build aplikasi
+
+```bash
+flutter pub get
+flutter build apk --release --target-platform android-arm64 \
+  --dart-define=APP_VERSION_NAME=1.0.14 --dart-define=APP_VERSION_CODE=15
+```
+
+Output: `build/app/outputs/flutter-apk/app-release.apk`.
+`APP_VERSION_NAME`/`APP_VERSION_CODE` harus sama dengan `version:` di `pubspec.yaml`.
+
+## Rilis aplikasi
+
+1. Naikkan `version:` di `pubspec.yaml` dan nilai bawaan di `lib/core/app_config.dart`.
+2. Build APK seperti di atas.
+3. Unggah ke server rilis (panel admin) supaya fitur update di dalam aplikasi bekerja.
+4. Buat rilis GitHub dengan tag versi (mis. `1.0.14`), lampirkan APK, dan tulis catatan
+   perubahan singkat (bullet per perubahan).
+
+## Ringkasan API
+
+| Method | Endpoint | Auth |
+|---|---|---|
+| POST | `/api/v1/auth/register` · `/login` · `/refresh` · `/logout` | – |
+| GET | `/api/v1/songs`, `/api/v1/songs/{id}`, `/api/v1/songs/artist/{nama}` | – |
+| GET | `/api/v1/playlists`, `/api/v1/playlists/public` | – / token |
+| POST | `/api/v1/playlists` (+ tambah/hapus lagu) | token |
+| GET | `/api/v1/media/{stream\|stream_low\|cover}/{id}?t=…` | tanda tangan |
+| GET | `/api/v1/app/update?platform=android&version_code=` | – |
+| POST | `/api/v1/admin/songs`, `/api/v1/admin/releases` | admin token |
+
+## Keamanan
+
+- Password di-hash Argon2id; aplikasi tidak menyimpan kredensial database.
+- Access token berumur pendek + refresh token yang dirotasi dengan deteksi pemakaian ulang.
+- Pembatasan percobaan login (lockout) dan rate limit per IP.
+- URL media bertanda tangan dan kedaluwarsa, jadi tidak bisa di-hotlink.
+- Semua akses database hanya dari sisi server.
+
+## Lisensi
+
+MIT — lihat [LICENSE](LICENSE).
+
+## Penulis
+
+**Muhammad Zili** — [@muhammadzili](https://github.com/muhammadzili)

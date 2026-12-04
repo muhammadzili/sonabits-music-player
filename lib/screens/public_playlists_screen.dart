@@ -1,10 +1,9 @@
-// lib/screens/public_playlists_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../models/playlist.dart';
-import '../models/song.dart';
 import '../providers/playlist_provider.dart';
+import '../widgets/cover_image.dart';
 import 'playlist_detail_screen.dart';
 
 class PublicPlaylistsScreen extends StatefulWidget {
@@ -18,25 +17,29 @@ class _PublicPlaylistsScreenState extends State<PublicPlaylistsScreen> {
   final _searchController = TextEditingController();
   Future<List<Playlist>>? _searchFuture;
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void _search() {
-    if (_searchController.text.isNotEmpty) {
-      setState(() {
-        _searchFuture = Provider.of<PlaylistProvider>(context, listen: false)
-            .searchPublicPlaylists(_searchController.text);
-      });
-    }
+    final query = _searchController.text.trim();
+    if (query.isEmpty) return;
+    setState(() {
+      _searchFuture =
+          context.read<PlaylistProvider>().searchPublicPlaylists(query);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cari Playlist Publik'),
-      ),
+      appBar: AppBar(title: const Text('Cari Playlist Publik')),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.all(16),
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
@@ -59,19 +62,18 @@ class _PublicPlaylistsScreenState extends State<PublicPlaylistsScreen> {
                         return const Center(child: CircularProgressIndicator());
                       }
                       if (snapshot.hasError) {
-                        return Center(child: Text('Error: ${snapshot.error}'));
+                        return const Center(
+                            child: Text('Gagal mencari playlist.'));
                       }
-                      if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                        return const Center(child: Text('Playlist tidak ditemukan.'));
+                      final playlists = snapshot.data ?? const [];
+                      if (playlists.isEmpty) {
+                        return const Center(
+                            child: Text('Playlist tidak ditemukan.'));
                       }
-
-                      final playlists = snapshot.data!;
                       return ListView.builder(
                         itemCount: playlists.length,
-                        itemBuilder: (context, index) {
-                          final playlist = playlists[index];
-                          return _PlaylistCard(playlist: playlist);
-                        },
+                        itemBuilder: (context, index) =>
+                            _PlaylistCard(playlist: playlists[index]),
                       );
                     },
                   ),
@@ -86,59 +88,33 @@ class _PlaylistCard extends StatelessWidget {
   final Playlist playlist;
   const _PlaylistCard({required this.playlist});
 
-  // Helper untuk mendapatkan gambar lagu pertama
-  Future<String?> _getFirstSongCover() async {
-    if (playlist.songIds.isEmpty) return null;
-    try {
-      final data = await Supabase.instance.client
-          .from('songs')
-          .select('cover_art_url')
-          .eq('id', playlist.songIds.first)
-          .single();
-      return data['cover_art_url'];
-    } catch (e) {
-      return null;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: ListTile(
         contentPadding: const EdgeInsets.all(12),
-        leading: FutureBuilder<String?>(
-          future: _getFirstSongCover(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(snapshot.data!, width: 56, height: 56, fit: BoxFit.cover),
-              );
-            }
-            return Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.queue_music_rounded),
-            );
-          },
+        leading: CoverImage(
+          url: playlist.coverUrl ?? '',
+          width: 56,
+          height: 56,
+          borderRadius: BorderRadius.circular(8),
+          iconSize: 24,
         ),
-        title: Text(playlist.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('Playlist oleh ${playlist.ownerUsername}\n${playlist.songIds.length} lagu'),
+        title: Text(
+          playlist.name,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Text(
+          'Playlist oleh ${playlist.ownerUsername}\n${playlist.songCount} lagu',
+        ),
         isThreeLine: true,
-        onTap: () {
-          // Navigasi ke halaman detail yang sama, tapi dengan playlist publik
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => PlaylistDetailScreen(playlist: playlist),
-            ),
-          );
-        },
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PlaylistDetailScreen(playlist: playlist),
+          ),
+        ),
       ),
     );
   }
