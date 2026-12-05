@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'core/auth_service.dart';
 import 'providers/download_provider.dart';
 import 'providers/playlist_provider.dart';
+import 'providers/settings_provider.dart';
 import 'providers/song_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
@@ -30,11 +31,15 @@ Future<void> main() async {
   final auth = AuthService();
   await auth.bootstrap();
 
+  final settings = SettingsProvider();
+  await settings.load();
+
   runApp(
     MultiProvider(
       providers: [
         Provider<MyAudioHandler>.value(value: _audioHandler),
         ChangeNotifierProvider<AuthService>.value(value: auth),
+        ChangeNotifierProvider<SettingsProvider>.value(value: settings),
         ChangeNotifierProvider(create: (_) => SongProvider(_audioHandler)),
         ChangeNotifierProxyProvider<AuthService, PlaylistProvider>(
           create: (_) => PlaylistProvider(),
@@ -56,43 +61,39 @@ class SonabitsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
+    final darkScheme = ColorScheme.fromSeed(
       seedColor: const Color(0xFF1DB954),
       brightness: Brightness.dark,
       surface: const Color(0xFF181818),
     );
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF1DB954),
+      brightness: Brightness.light,
+      surface: const Color(0xFFF7F8F7),
+    );
 
-    final theme = ThemeData(
-      useMaterial3: true,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFF121212),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF121212),
-        elevation: 0,
-        centerTitle: false,
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: const Color(0xFF121212),
-        indicatorColor: colorScheme.primaryContainer,
-        labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFF222222),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
-      ),
-      snackBarTheme:
-          const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    final darkTheme = _themeFrom(
+      darkScheme,
+      scaffold: const Color(0xFF121212),
+      bar: const Color(0xFF121212),
+      field: const Color(0xFF222222),
+    );
+    final lightTheme = _themeFrom(
+      lightScheme,
+      scaffold: const Color(0xFFF4F5F4),
+      bar: const Color(0xFFF4F5F4),
+      field: const Color(0xFFE9EBE9),
+    );
+
+    final themeMode = context.select<SettingsProvider, ThemeMode>(
+      (settings) => settings.themeMode,
     );
 
     return MaterialApp(
       title: 'Sonabits',
-      theme: theme,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: themeMode,
       debugShowCheckedModeBanner: false,
       initialRoute: '/',
       routes: {
@@ -100,6 +101,41 @@ class SonabitsApp extends StatelessWidget {
         '/auth': (context) => const AuthScreen(),
         '/main': (context) => const MainScreen(),
       },
+    );
+  }
+
+  ThemeData _themeFrom(
+    ColorScheme colorScheme, {
+    required Color scaffold,
+    required Color bar,
+    required Color field,
+  }) {
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: scaffold,
+      appBarTheme: AppBarTheme(
+        backgroundColor: bar,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: bar,
+        indicatorColor: colorScheme.primaryContainer,
+        labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: field,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      snackBarTheme:
+          const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     );
   }
 }

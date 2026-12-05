@@ -135,39 +135,43 @@ class _MainScreenState extends State<MainScreen> {
             ],
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSize(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-                child: isPlayerVisible && songProvider.isPlayerMinimized
-                    ? const MiniPlayer()
-                    : const SizedBox.shrink(),
+        // Full player: sembunyikan total bar nav + mini player (layar penuh).
+        bottomNavigationBar: isFullPlayerOpen
+            ? null
+            : SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                      child: isPlayerVisible && songProvider.isPlayerMinimized
+                          ? const MiniPlayer()
+                          : const SizedBox.shrink(),
+                    ),
+                    NavigationBar(
+                      selectedIndex: _selectedIndex,
+                      onDestinationSelected: (index) =>
+                          setState(() => _selectedIndex = index),
+                      labelBehavior:
+                          NavigationDestinationLabelBehavior.alwaysHide,
+                      height: 62,
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.home_outlined),
+                          selectedIcon: Icon(Icons.home),
+                          label: 'Home',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.person_outline),
+                          selectedIcon: Icon(Icons.person),
+                          label: 'Profile',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              NavigationBar(
-                selectedIndex: _selectedIndex,
-                onDestinationSelected: (index) =>
-                    setState(() => _selectedIndex = index),
-                labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-                height: 62,
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home),
-                    label: 'Home',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.person_outline),
-                    selectedIcon: Icon(Icons.person),
-                    label: 'Profile',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

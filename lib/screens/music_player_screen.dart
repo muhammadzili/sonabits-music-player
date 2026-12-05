@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
@@ -9,6 +10,7 @@ import '../core/shell_scope.dart';
 import '../models/song.dart';
 import '../providers/download_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/song_provider.dart';
 import '../services/audio_handler.dart';
 import '../widgets/cover_image.dart';
@@ -35,6 +37,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
   late Animation<Offset> _slideAnimation;
 
   bool _showLyrics = false;
+  bool _autoLyrics = false;
+  bool _haptics = true;
   List<LyricLine> _lyrics = [];
   String _lyricsSignature = '';
   int _lastCenteredIndex = -1;
@@ -55,6 +59,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
       CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
     );
     _animationController.forward();
+    final settings = context.read<SettingsProvider>();
+    _autoLyrics = settings.autoLyrics;
+    _haptics = settings.haptics;
   }
 
   @override
@@ -70,7 +77,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     _lyricsSignature = signature;
     _lyrics = _parseLyrics(song.lyrics);
     _lastCenteredIndex = -1;
-    if (_lyrics.isEmpty) _showLyrics = false;
+    if (_lyrics.isEmpty) {
+      _showLyrics = false;
+    } else if (_autoLyrics) {
+      _showLyrics = true;
+    }
   }
 
   List<LyricLine> _parseLyrics(String? source) {
@@ -262,13 +273,20 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
           IconButton(
             icon:
                 Icon(_showLyrics ? Icons.image_rounded : Icons.lyrics_rounded),
-            onPressed: _lyrics.isEmpty
-                ? null
-                : () => setState(() => _showLyrics = !_showLyrics),
             tooltip: 'Lirik',
+            onPressed: _lyrics.isNotEmpty
+                ? () => setState(() => _showLyrics = !_showLyrics)
+                : (song.hasLyrics
+                    ? () => ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Lirik masih dimuat, coba sebentar…'),
+                          ),
+                        )
+                    : null),
           ),
           IconButton(
-            icon: const Icon(Icons.more_horiz_rounded),
+            icon: const Icon(Icons.more_vert_rounded),
+            tooltip: 'Lainnya',
             onPressed: () => _showMoreOptions(song),
           ),
         ],
@@ -518,26 +536,27 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
               IconButton(
                 icon: const Icon(Icons.shuffle_rounded),
                 iconSize: 22,
+                tooltip: 'Acak',
                 color: shuffleMode == AudioServiceShuffleMode.all
                     ? theme.colorScheme.primary
                     : Colors.white54,
-                onPressed: () {
-                  handler.setShuffleMode(
-                    shuffleMode == AudioServiceShuffleMode.all
-                        ? AudioServiceShuffleMode.none
-                        : AudioServiceShuffleMode.all,
-                  );
-                },
+                onPressed: () => _tap(() => handler.setShuffleMode(
+                      shuffleMode == AudioServiceShuffleMode.all
+                          ? AudioServiceShuffleMode.none
+                          : AudioServiceShuffleMode.all,
+                    )),
               ),
               IconButton(
                 icon: const Icon(Icons.skip_previous_rounded),
                 iconSize: 40,
-                onPressed: handler.skipToPrevious,
+                tooltip: 'Sebelumnya',
+                onPressed: () => _tap(handler.skipToPrevious),
               ),
               IconButton.filled(
                 iconSize: 40,
                 padding: const EdgeInsets.all(14),
-                onPressed: isPlaying ? handler.pause : handler.play,
+                tooltip: isPlaying ? 'Jeda' : 'Putar',
+                onPressed: () => _tap(isPlaying ? handler.pause : handler.play),
                 icon: Icon(
                   isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 ),
@@ -545,59 +564,39 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
               IconButton(
                 icon: const Icon(Icons.skip_next_rounded),
                 iconSize: 40,
-                onPressed: handler.skipToNext,
+                tooltip: 'Berikutnya',
+                onPressed: () => _tap(handler.skipToNext),
               ),
               IconButton(
                 icon: Icon(repeatMode == AudioServiceRepeatMode.one
                     ? Icons.repeat_one_rounded
                     : Icons.repeat_rounded),
                 iconSize: 22,
+                tooltip: 'Ulangi',
                 color: repeatMode != AudioServiceRepeatMode.none
                     ? theme.colorScheme.primary
                     : Colors.white54,
-                onPressed: () {
-                  handler.setRepeatMode(switch (repeatMode) {
-                    AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
-                    AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
-                    _ => AudioServiceRepeatMode.none,
-                  });
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              TextButton.icon(
-                onPressed: () {
-                  final song = context.read<SongProvider>().currentSong;
-                  if (song != null) _showDownloadDialog(song);
-                },
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Unduh'),
-              ),
-              TextButton.icon(
-                onPressed: () {
-                  final song = context.read<SongProvider>().currentSong;
-                  if (song != null) _showAddToPlaylistDialog(song);
-                },
-                icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                label: const Text('Playlist'),
-              ),
-              TextButton.icon(
-                onPressed: () {
-                  final song = context.read<SongProvider>().currentSong;
-                  if (song != null) _openArtistPage(song.artist);
-                },
-                icon: const Icon(Icons.person_outline_rounded, size: 18),
-                label: const Text('Artis'),
+                onPressed: () => _tap(() => handler.setRepeatMode(
+                      switch (repeatMode) {
+                        AudioServiceRepeatMode.none =>
+                          AudioServiceRepeatMode.all,
+                        AudioServiceRepeatMode.all =>
+                          AudioServiceRepeatMode.one,
+                        _ => AudioServiceRepeatMode.none,
+                      },
+                    )),
               ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  /// Umpan balik haptic + jalankan aksi kontrol (kalau diaktifkan di Pengaturan).
+  void _tap(Future<void> Function() action) {
+    if (_haptics) HapticFeedback.selectionClick();
+    action();
   }
 
   TextStyle get _timeStyle => TextStyle(
@@ -614,17 +613,66 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
 
   void _showMoreOptions(Song song) {
     final isDownloaded = context.read<DownloadProvider>().isDownloaded(song.id);
+    final hasLyrics = _lyrics.isNotEmpty;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1C1C1E),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (sheetContext) => SafeArea(
+      builder: (sheetContext) => ListTileTheme(
+        data: const ListTileThemeData(
+          textColor: Colors.white,
+          iconColor: Colors.white70,
+        ),
+        child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(
+                children: [
+                  CoverImage(
+                    url: song.coverArtUrl,
+                    localPath: song.localCoverPath,
+                    width: 46,
+                    height: 46,
+                    borderRadius: BorderRadius.circular(10),
+                    iconSize: 18,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
             ListTile(
               leading: Icon(isDownloaded
                   ? Icons.check_circle_rounded
@@ -653,9 +701,115 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                 _openArtistPage(song.artist);
               },
             ),
+            ListTile(
+              leading: Icon(_showLyrics
+                  ? Icons.image_rounded
+                  : Icons.lyrics_rounded),
+              title: Text(_showLyrics ? 'Tampilkan sampul' : 'Tampilkan lirik'),
+              enabled: hasLyrics,
+              subtitle: hasLyrics
+                  ? null
+                  : const Text(
+                      'Lirik belum tersedia',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                setState(() => _showLyrics = !_showLyrics);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: const Text('Info lagu'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _showSongInfo(song);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Salin judul & artis'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Clipboard.setData(
+                  ClipboardData(text: '${song.title} - ${song.artist}'),
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Judul & artis disalin.')),
+                );
+              },
+            ),
             const SizedBox(height: 8),
           ],
         ),
+        ),
+      ),
+    );
+  }
+
+  void _showSongInfo(Song song) {
+    final duration = context.read<SongProvider>().totalDuration;
+    final len = duration > Duration.zero
+        ? duration
+        : Duration(seconds: song.durationSec);
+    final credits = song.credits ?? const <String>[];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Info lagu'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _infoRow('Judul', song.title),
+            _infoRow('Artis', song.artist),
+            if ((song.album ?? '').isNotEmpty) _infoRow('Album', song.album!),
+            _infoRow('Durasi', _format(len)),
+            _infoRow('Lirik', _lyrics.isEmpty ? 'tidak tersedia' : 'tersedia'),
+            if (credits.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Kredit',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              ...credits.map((c) => Text(c, style: const TextStyle(fontSize: 13))),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 66,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ],
       ),
     );
   }

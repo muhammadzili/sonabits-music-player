@@ -3,9 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/native_bridge.dart';
+import '../core/app_config.dart';
+import '../core/update_service.dart';
+import '../providers/download_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/song_provider.dart';
 import '../services/audio_handler.dart';
+import '../widgets/update_dialog.dart';
+import 'about_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -18,7 +23,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _dataSaver = false;
   bool _shuffle = false;
   AudioServiceRepeatMode _repeatMode = AudioServiceRepeatMode.none;
-  Map<String, dynamic>? _notifStatus;
 
   late MyAudioHandler _audioHandler;
 
@@ -27,30 +31,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _audioHandler = context.read<MyAudioHandler>();
     _loadSettings();
-    _refreshNotifStatus();
-  }
-
-  Future<void> _refreshNotifStatus() async {
-    final status = await NativeBridge.notificationStatus();
-    if (!mounted) return;
-    setState(() => _notifStatus = status);
-  }
-
-  bool get _notifBlocked {
-    final status = _notifStatus;
-    if (status == null) return false;
-    return status['enabled'] != true || status['permission'] != true;
-  }
-
-  String get _notifSubtitle {
-    final status = _notifStatus;
-    if (status == null) return 'Memeriksa…';
-    if (_notifBlocked) {
-      return 'Diblokir sistem — notifikasi player tidak akan muncul';
-    }
-    final importance = status['channelImportance'];
-    return 'Aktif · kontrol player muncul di notifikasi'
-        '${importance is int && importance >= 0 ? ' (level $importance)' : ''}';
   }
 
   Future<void> _loadSettings() async {
@@ -76,11 +56,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final settings = context.watch<SettingsProvider>();
+    final downloads = context.watch<DownloadProvider>().downloadedSongs;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          _section(theme, 'Tampilan'),
+          ListTile(
+            leading: const Icon(Icons.brightness_6_rounded),
+            title: const Text('Tema aplikasi'),
+            subtitle: Text('Saat ini: ${settings.themeLabel}'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _showThemeDialog,
+          ),
+          ListTile(
+            leading: const Icon(Icons.auto_awesome_rounded),
+            title: const Text('Buka lirik otomatis'),
+            subtitle: const Text('Langsung tampilkan lirik saat pemutar dibuka'),
+            trailing: Switch(
+              value: settings.autoLyrics,
+              onChanged: settings.setAutoLyrics,
+            ),
+            onTap: () => settings.setAutoLyrics(!settings.autoLyrics),
+          ),
+          const Divider(height: 24),
+
           _section(theme, 'Playback'),
           SwitchListTile(
             title: const Text('Mode Acak (Shuffle)'),
@@ -100,9 +103,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leading: const Icon(Icons.repeat_rounded),
             title: const Text('Mode Ulang (Repeat)'),
             subtitle: Text('Saat ini: $_repeatText'),
+            trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _showRepeatModeDialog,
           ),
-          const Divider(),
+          SwitchListTile(
+            title: const Text('Getaran tombol'),
+            subtitle: const Text('Umpan balik getar saat menekan kontrol pemutar'),
+            value: settings.haptics,
+            onChanged: settings.setHaptics,
+            secondary: const Icon(Icons.vibration_rounded),
+          ),
+          const Divider(height: 24),
+
           _section(theme, 'Kualitas Audio'),
           SwitchListTile(
             title: const Text('Data Saver'),
@@ -125,114 +137,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
             secondary: const Icon(Icons.signal_cellular_alt_rounded),
           ),
-          const SizedBox(height: 24),
-          _section(theme, 'Notifikasi'),
+          const Divider(height: 24),
+
+          _section(theme, 'Penyimpanan'),
           ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              _notifBlocked
-                  ? Icons.notifications_off_rounded
-                  : Icons.notifications_active_rounded,
-              color: _notifBlocked
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.primary,
+            leading: const Icon(Icons.download_done_rounded),
+            title: const Text('Lagu terunduh'),
+            subtitle: Text(
+              downloads.isEmpty
+                  ? 'Belum ada lagu offline'
+                  : '${downloads.length} lagu tersimpan di perangkat',
             ),
-            title: const Text('Notifikasi player'),
-            subtitle: Text(_notifSubtitle),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _showNotificationDialog,
+            trailing: downloads.isEmpty
+                ? null
+                : TextButton(
+                    onPressed: _confirmClearDownloads,
+                    child: const Text('Hapus'),
+                  ),
           ),
-          Text(
-            'Notifikasi player dipakai untuk kontrol play/pause/next dan '
-            'biar musik tetap jalan saat aplikasi ditutup.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_rounded),
+            title: const Text('Bersihkan cache gambar'),
+            subtitle: const Text('Buang sampul yang tersimpan sementara'),
+            onTap: _clearImageCache,
+          ),
+          const Divider(height: 24),
+
+          _section(theme, 'Aplikasi'),
+          ListTile(
+            leading: const Icon(Icons.system_update_rounded),
+            title: const Text('Cek pembaruan'),
+            subtitle: Text('Versi terpasang ${AppConfig.versionName} '
+                '(${AppConfig.versionCode})'),
+            onTap: _checkUpdate,
+          ),
+          ListTile(
+            leading: const Icon(Icons.info_outline_rounded),
+            title: const Text('Tentang Sonabits'),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AboutScreen()),
             ),
           ),
-        ],
-      ),
-    );
-  }
+          const Divider(height: 24),
 
-  Future<void> _showNotificationDialog() async {
-    await _refreshNotifStatus();
-    if (!mounted) return;
-    final theme = Theme.of(context);
-    final status = _notifStatus ?? const <String, dynamic>{};
-    final permission = status['permission'] == true;
-    final enabled = status['enabled'] == true;
-    final importance = status['channelImportance'];
-    final playback = _audioHandler.playbackState.value;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Notifikasi player'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _statusRow(
-                'Izin Android', permission ? 'diberikan' : 'belum diberikan'),
-            _statusRow('Notifikasi aktif', enabled ? 'ya' : 'tidak'),
-            _statusRow(
-                'Status audio', playback.playing ? 'sedang main' : 'diam'),
-            _statusRow('Proses audio', playback.processingState.name),
-            _statusRow(
-                'Level channel',
-                importance is int && importance >= 0
-                    ? '$importance'
-                    : 'belum dibuat'),
-            const SizedBox(height: 12),
-            Text(
-              permission && enabled
-                  ? 'Kalau notifikasi tetap tidak muncul saat memutar lagu, coba '
-                      'kirim notifikasi tes. Kalau tes muncul tapi kontrol player '
-                      'tidak, kirim kabar ke pengembang.'
-                  : 'Aktifkan izin notifikasi lewat tombol di bawah, lalu putar '
-                      'lagu lagi.',
-              style: theme.textTheme.bodySmall,
+          _section(theme, 'Lainnya'),
+          ListTile(
+            leading: Icon(Icons.restart_alt_rounded,
+                color: theme.colorScheme.error),
+            title: Text(
+              'Reset pengaturan',
+              style: TextStyle(color: theme.colorScheme.error),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              final result = await NativeBridge.showTestNotification();
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(switch (result) {
-                    'ok' => 'Notifikasi tes terkirim. Cek panel notifikasi.',
-                    'blocked' => 'Notifikasi masih diblokir sistem.',
-                    _ => 'Gagal mengirim notifikasi tes.',
-                  }),
-                ),
-              );
-            },
-            child: const Text('Tes notifikasi'),
+            subtitle: const Text('Balikin tampilan & playback ke default'),
+            onTap: _confirmReset,
           ),
-          TextButton(
-            onPressed: () async {
-              NativeBridge.openNotificationSettings();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Buka pengaturan'),
+          const SizedBox(height: 12),
+          Center(
+            child: Text(
+              'Sonabits ${AppConfig.versionName} · dibuat oleh Muhammad Zili',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
-        ],
-      ),
-    );
-    if (mounted) _refreshNotifStatus();
-  }
-
-  Widget _statusRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(label)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -246,6 +214,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: theme.textTheme.titleMedium?.copyWith(
           color: theme.colorScheme.primary,
           fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showThemeDialog() async {
+    final settings = context.read<SettingsProvider>();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tema aplikasi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioListTile<ThemeMode>(
+              title: const Text('Gelap'),
+              value: ThemeMode.dark,
+              groupValue: settings.themeMode,
+              onChanged: (v) {
+                settings.setThemeMode(ThemeMode.dark);
+                Navigator.pop(ctx);
+              },
+            ),
+            RadioListTile<ThemeMode>(
+              title: const Text('Terang'),
+              value: ThemeMode.light,
+              groupValue: settings.themeMode,
+              onChanged: (v) {
+                settings.setThemeMode(ThemeMode.light);
+                Navigator.pop(ctx);
+              },
+            ),
+            RadioListTile<ThemeMode>(
+              title: const Text('Ikut Sistem'),
+              value: ThemeMode.system,
+              groupValue: settings.themeMode,
+              onChanged: (v) {
+                settings.setThemeMode(ThemeMode.system);
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -288,5 +298,102 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _repeatMode = value);
     _audioHandler.setRepeatMode(value);
     Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmClearDownloads() async {
+    final provider = context.read<DownloadProvider>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus semua unduhan?'),
+        content: const Text(
+          'Semua lagu offline akan dihapus dari perangkat. Lagu tetap bisa '
+          'diputar lagi lewat streaming.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    for (final song in provider.downloadedSongs) {
+      await provider.deleteSong(song.id);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Semua unduhan sudah dihapus.')),
+    );
+  }
+
+  void _clearImageCache() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Cache gambar dibersihkan.')),
+    );
+  }
+
+  Future<void> _checkUpdate() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Memeriksa pembaruan…')),
+    );
+    final info = await UpdateService.check();
+    if (!mounted) return;
+    if (info == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Gagal memeriksa. Cek koneksi internet.')),
+      );
+      return;
+    }
+    if (!info.updateAvailable) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Sonabits sudah versi terbaru (${AppConfig.versionName}).',
+          ),
+        ),
+      );
+      return;
+    }
+    await showUpdateSheet(context, info);
+  }
+
+
+
+  Future<void> _confirmReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset pengaturan?'),
+        content: const Text(
+          'Tema, lirik otomatis, dan getaran balik ke default. Unduhan dan '
+          'playlist tidak terhapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await context.read<SettingsProvider>().reset();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pengaturan dibalikin ke default.')),
+    );
   }
 }

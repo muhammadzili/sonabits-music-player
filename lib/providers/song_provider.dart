@@ -135,6 +135,13 @@ class SongProvider with ChangeNotifier {
         _totalDuration = mediaItem.duration ?? Duration.zero;
       }
       notifyListeners();
+      // Lagu berikutnya (next / auto-lanjut) juga perlu liriknya.
+      final song = _currentSong;
+      if (song != null &&
+          song.hasLyrics &&
+          (song.lyrics == null || song.lyrics!.isEmpty)) {
+        unawaited(_hydrateLyrics(song));
+      }
     });
   }
 

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/app_config.dart';
 import '../core/native_bridge.dart';
 import '../core/update_service.dart';
+import '../widgets/sonabits_logo.dart';
 
 /// Halaman unduh update di dalam app: progres, verifikasi sha256, lalu
 /// langsung membuka installer Android (tanpa browser).
@@ -208,9 +209,7 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
     final version = widget.info.versionName ?? '';
 
     return Scaffold(
-      backgroundColor: const Color(0xFF121212),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF121212),
         title: Text('Update $version'),
         leading: IconButton(
           icon: const Icon(Icons.close_rounded),
@@ -223,25 +222,7 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Spacer(flex: 2),
-            Center(
-              child: Container(
-                width: 92,
-                height: 92,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'S',
-                  style: TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF07210F),
-                  ),
-                ),
-              ),
-            ),
+            const Center(child: SonabitsLogo(size: 108, inContainer: true)),
             const SizedBox(height: 26),
             Text(
               _stage == _Stage.ready || _stage == _Stage.installing
@@ -270,6 +251,9 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
             if (_error != null)
               FilledButton(
                 onPressed: _download,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                ),
                 child: const Text('Coba lagi'),
               ),
             if (_stage == _Stage.downloading && _error == null)
@@ -293,12 +277,17 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
 
     return Column(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: _total > 0 ? _progress : null,
-            minHeight: 8,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: _total > 0 ? _progress : 0),
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+          builder: (context, value, _) => ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: LinearProgressIndicator(
+              value: _total > 0 ? value : null,
+              minHeight: 10,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -306,9 +295,13 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(sizeText, style: theme.textTheme.bodySmall),
-            Text('$percent%',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              '$percent%',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 18),
@@ -353,7 +346,7 @@ class _UpdateDownloadScreenState extends State<UpdateDownloadScreen> {
               : const Icon(Icons.system_update_alt_rounded),
           label: const Text('Pasang sekarang'),
           style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16),
+            minimumSize: const Size.fromHeight(52),
             textStyle:
                 const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
           ),
