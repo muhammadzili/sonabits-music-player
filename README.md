@@ -100,7 +100,7 @@ Jalankan berurutan di SQL editor PostgreSQL:
 ```bash
 flutter pub get
 flutter build apk --release --target-platform android-arm64 \
-  --dart-define=APP_VERSION_NAME=1.0.18 --dart-define=APP_VERSION_CODE=19
+  --dart-define=APP_VERSION_NAME=1.0.19 --dart-define=APP_VERSION_CODE=20
 ```
 
 Output: `build/app/outputs/flutter-apk/app-release.apk`.
@@ -111,7 +111,7 @@ Output: `build/app/outputs/flutter-apk/app-release.apk`.
 1. Naikkan `version:` di `pubspec.yaml` dan nilai bawaan di `lib/core/app_config.dart`.
 2. Build APK seperti di atas.
 3. Unggah ke server rilis (panel admin) supaya fitur update di dalam aplikasi bekerja.
-4. Buat rilis GitHub dengan tag versi (mis. `1.0.18`), lampirkan APK, dan tulis catatan
+4. Buat rilis GitHub dengan tag versi (mis. `1.0.19`), lampirkan APK, dan tulis catatan
    perubahan singkat (bullet per perubahan).
 
 ## Ringkasan API

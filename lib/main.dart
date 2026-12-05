@@ -7,6 +7,7 @@ import 'providers/download_provider.dart';
 import 'providers/playlist_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/song_provider.dart';
+import 'providers/stats_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/splash_screen.dart';
@@ -41,6 +42,10 @@ Future<void> main() async {
         ChangeNotifierProvider<AuthService>.value(value: auth),
         ChangeNotifierProvider<SettingsProvider>.value(value: settings),
         ChangeNotifierProvider(create: (_) => SongProvider(_audioHandler)),
+        ChangeNotifierProvider(
+          create: (_) => StatsProvider(_audioHandler),
+          lazy: false,
+        ),
         ChangeNotifierProxyProvider<AuthService, PlaylistProvider>(
           create: (_) => PlaylistProvider(),
           update: (_, authService, playlistProvider) {

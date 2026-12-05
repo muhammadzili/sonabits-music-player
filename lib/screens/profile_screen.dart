@@ -6,10 +6,12 @@ import '../core/app_config.dart';
 import '../core/auth_service.dart';
 import '../core/update_service.dart';
 import '../providers/song_provider.dart';
+import '../providers/stats_provider.dart';
 import '../widgets/update_dialog.dart';
 import 'about_screen.dart';
 import 'offline_music_screen.dart';
 import 'playlists_screen.dart';
+import 'raport_screen.dart';
 import 'settings_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -19,8 +21,8 @@ class ProfileScreen extends StatelessWidget {
     final shouldLogout = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Konfirmasi Logout'),
-        content: const Text('Keluar dari akun ini?'),
+        title: const Text('Keluar akun?'),
+        content: const Text('Kamu bakal balik ke halaman login.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -121,110 +123,91 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthService>();
-    final username = auth.username;
+    final stats = context.watch<StatsProvider>();
+    final username = auth.username.isEmpty ? 'Pendengar' : auth.username;
     final email = auth.email.isEmpty ? 'Tidak ada email' : auth.email;
-    final initial = username.isNotEmpty ? username[0].toUpperCase() : 'S';
+    final initial = username[0].toUpperCase();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
-          Column(
-            children: [
-              CircleAvatar(
-                radius: 45,
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                username,
-                style: theme.textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                email,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
-          _sectionHeader('Koleksi Musik', theme),
-          _menuCard(context, [
-            _menuTile(
+          _header(theme, username, email, initial),
+          const SizedBox(height: 18),
+          _raportCard(context, theme, stats),
+          const SizedBox(height: 22),
+
+          _section(theme, 'Koleksi Musik'),
+          _card(theme, [
+            _tile(
+              context,
+              theme,
               icon: Icons.download_for_offline_rounded,
               title: 'Musik Offline',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const OfflineMusicScreen()),
-              ),
+              subtitle: 'Lagu yang tersimpan di perangkat',
+              onTap: () => _push(context, const OfflineMusicScreen()),
             ),
-            _menuTile(
+            _tile(
+              context,
+              theme,
               icon: Icons.queue_music_rounded,
               title: 'Playlist Saya',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const PlaylistsScreen()),
-              ),
+              subtitle: 'Kumpulan lagu buatanmu',
+              onTap: () => _push(context, const PlaylistsScreen()),
             ),
           ]),
-          const SizedBox(height: 24),
-          _sectionHeader('Aplikasi', theme),
-          _menuCard(context, [
-            _menuTile(
+          const SizedBox(height: 22),
+
+          _section(theme, 'Aplikasi'),
+          _card(theme, [
+            _tile(
+              context,
+              theme,
               icon: Icons.settings_rounded,
               title: 'Pengaturan',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              ),
+              subtitle: 'Tema, lirik, kualitas audio',
+              onTap: () => _push(context, const SettingsScreen()),
             ),
-            _menuTile(
+            _tile(
+              context,
+              theme,
               icon: Icons.system_update_rounded,
               title: 'Cek Update',
-              trailing: Text('v${AppConfig.versionName}',
-                  style: theme.textTheme.bodySmall),
+              subtitle: 'Versi terpasang ${AppConfig.versionName}',
               onTap: () => _checkUpdate(context),
             ),
-            _menuTile(
+            _tile(
+              context,
+              theme,
               icon: Icons.lock_reset_rounded,
               title: 'Ganti Password',
+              subtitle: 'Perbarui password akun',
               onTap: () => _changePassword(context),
             ),
-            _menuTile(
+            _tile(
+              context,
+              theme,
               icon: Icons.info_outline_rounded,
               title: 'Tentang Aplikasi',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AboutScreen()),
-              ),
+              subtitle: 'Info & kredit',
+              onTap: () => _push(context, const AboutScreen()),
             ),
           ]),
-          const SizedBox(height: 32),
-          FilledButton.tonal(
+          const SizedBox(height: 26),
+          OutlinedButton.icon(
             onPressed: () => _signOut(context),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.errorContainer,
-              foregroundColor: theme.colorScheme.onErrorContainer,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.logout_rounded),
-                SizedBox(width: 8),
-                Text('Logout'),
-              ],
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Keluar akun'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+              side: BorderSide(
+                color: theme.colorScheme.error.withValues(alpha: 0.4),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
             ),
           ),
         ],
@@ -232,40 +215,210 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _sectionHeader(String title, ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        title,
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.bold,
+  void _push(BuildContext context, Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  Widget _header(
+      ThemeData theme, String username, String email, String initial) {
+    return Row(
+      children: [
+        Container(
+          width: 66,
+          height: 66,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: theme.colorScheme.primary.withValues(alpha: 0.15),
+            border: Border.all(
+              color: theme.colorScheme.primary.withValues(alpha: 0.35),
+              width: 1.5,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            initial,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                username,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                email,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _raportCard(BuildContext context, ThemeData theme, StatsProvider stats) {
+    return Material(
+      color: theme.colorScheme.primary.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _push(context, const RaportScreen()),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(Icons.bar_chart_rounded,
+                        size: 22, color: theme.colorScheme.onPrimary),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Raport',
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Icon(Icons.arrow_forward_rounded,
+                      size: 20, color: theme.colorScheme.primary),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                stats.hasData
+                    ? 'Kamu sudah mendengar ${formatListenDuration(stats.totalSeconds)}'
+                    : 'Belum ada aktivitas mendengar',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _raportStat(theme, '${stats.totalMinutes}', 'Menit'),
+                  _raportStat(theme, '${stats.uniqueSongs}', 'Lagu'),
+                  _raportStat(theme, '${stats.uniqueArtists}', 'Artis'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Ketuk untuk lihat ringkasan lengkap',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _menuCard(BuildContext context, List<Widget> children) {
-    return Card(
-      elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  Widget _raportStat(ThemeData theme, String value, String label) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(ThemeData theme, String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+      child: Text(
+        title.toUpperCase(),
+        style: TextStyle(
+          fontSize: 11,
+          letterSpacing: 1.2,
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.primary,
+        ),
+      ),
+    );
+  }
+
+  Widget _card(ThemeData theme, List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(20),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(children: children),
     );
   }
 
-  Widget _menuTile({
+  Widget _tile(
+    BuildContext context,
+    ThemeData theme, {
     required IconData icon,
     required String title,
+    String? subtitle,
     required VoidCallback onTap,
-    Widget? trailing,
   }) {
     return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primary.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 20, color: theme.colorScheme.primary),
+      ),
+      title: Text(
+        title,
+        style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+      trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
 }
