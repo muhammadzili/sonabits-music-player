@@ -11,11 +11,11 @@ class AppConfig {
   /// Harus selalu sama dengan `version:` di pubspec.yaml.
   static const String versionName = String.fromEnvironment(
     'APP_VERSION_NAME',
-    defaultValue: '1.0.17',
+    defaultValue: '1.0.18',
   );
   static const int versionCode = int.fromEnvironment(
     'APP_VERSION_CODE',
-    defaultValue: 18,
+    defaultValue: 19,
   );
 
   static const Duration connectTimeout = Duration(seconds: 15);

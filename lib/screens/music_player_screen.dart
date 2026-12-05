@@ -13,8 +13,10 @@ import '../providers/playlist_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/song_provider.dart';
 import '../services/audio_handler.dart';
+import '../widgets/animated_lyric.dart';
 import '../widgets/cover_image.dart';
 import 'artist_screen.dart';
+import 'lyrics_style_screen.dart';
 
 class LyricLine {
   final Duration timestamp;
@@ -31,8 +33,6 @@ class MusicPlayerScreen extends StatefulWidget {
 
 class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     with SingleTickerProviderStateMixin {
-  static const double _rowHeight = 56;
-
   late AnimationController _animationController;
   late Animation<Offset> _slideAnimation;
 
@@ -42,6 +42,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
   List<LyricLine> _lyrics = [];
   String _lyricsSignature = '';
   int _lastCenteredIndex = -1;
+  double _lastRowHeight = 0;
   final ScrollController _lyricScrollController = ScrollController();
   double? _dragValue;
 
@@ -122,12 +123,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
 
   /// Presisi: padding atas/bawah = (viewport - row) / 2, jadi offset untuk
   /// menaruh baris ke-i tepat di tengah = i * rowHeight. Tidak ada drift.
-  void _centerActiveLine(int index) {
-    if (index < 0 || index == _lastCenteredIndex) return;
+  void _centerActiveLine(int index, double rowHeight) {
+    if (index < 0) return;
+    // Ganti tinggi baris (skala font) → paksa hitung ulang posisi.
+    if (rowHeight != _lastRowHeight) {
+      _lastRowHeight = rowHeight;
+      _lastCenteredIndex = -1;
+    }
+    if (index == _lastCenteredIndex) return;
     _lastCenteredIndex = index;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_lyricScrollController.hasClients) return;
-      final target = (index * _rowHeight)
+      final target = (index * rowHeight)
           .clamp(0.0, _lyricScrollController.position.maxScrollExtent);
       _lyricScrollController.animateTo(
         target,
@@ -140,6 +147,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
   @override
   Widget build(BuildContext context) {
     final handler = context.read<MyAudioHandler>();
+    final settings = context.watch<SettingsProvider>();
 
     return StreamBuilder<PlaybackState>(
       stream: handler.playbackState,
@@ -183,8 +191,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 280),
                           child: _showLyrics
-                              ? _buildLyricsView(position)
-                              : _buildCoverView(song),
+                              ? _buildLyricsView(position, settings)
+                              : _buildCoverView(song, settings),
                         ),
                       ),
                       _buildControls(
@@ -213,7 +221,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
       fit: StackFit.expand,
       children: [
         ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
+          imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
           child: CoverImage(
             url: song.coverArtUrl,
             localPath: song.localCoverPath,
@@ -227,8 +235,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xCC0E0E0F), Color(0xF20E0E0F), Color(0xFF0E0E0F)],
-              stops: [0.0, 0.55, 1.0],
+              colors: [Color(0xB30E0E0F), Color(0xE60E0E0F), Color(0xFF0E0E0F)],
+              stops: [0.0, 0.5, 1.0],
             ),
           ),
         ),
@@ -294,59 +302,95 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     );
   }
 
-  Widget _buildCoverView(Song song) {
-    final theme = Theme.of(context);
-    return SingleChildScrollView(
-      key: const ValueKey('coverView'),
-      padding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Hero(
-            tag: 'coverArt_${song.id}',
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      blurRadius: 32,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
-                ),
-                child: CoverImage(
-                  url: song.coverArtUrl,
-                  localPath: song.localCoverPath,
-                  borderRadius: BorderRadius.circular(26),
-                  iconSize: 64,
-                ),
+  /// Sampul di-blend langsung ke background (bukan kartu terpisah): tepi atas,
+  /// bawah dan samping larut ke backdrop, jadi terasa seperti satu background
+  /// image. Tanpa sudut membulat, tanpa shadow.
+  Widget _buildBlendedArtwork(Song song) {
+    return Hero(
+      tag: 'coverArt_${song.id}',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: ShaderMask(
+            // Fade vertikal: atas & bawah larut ke background.
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Colors.white,
+                Colors.white,
+                Colors.transparent,
+              ],
+              stops: [0.0, 0.14, 0.70, 1.0],
+            ).createShader(rect),
+            blendMode: BlendMode.dstIn,
+            child: ShaderMask(
+              // Fade horizontal biar tepi samping nyatu sama backdrop.
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent,
+                ],
+                stops: [0.0, 0.16, 0.84, 1.0],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: CoverImage(
+                url: song.coverArtUrl,
+                localPath: song.localCoverPath,
+                fit: BoxFit.cover,
+                borderRadius: BorderRadius.zero,
+                iconSize: 96,
               ),
             ),
           ),
-          const SizedBox(height: 28),
-          Text(
-            song.title,
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCoverView(Song song, SettingsProvider settings) {
+    final theme = Theme.of(context);
+    return SingleChildScrollView(
+      key: const ValueKey('coverView'),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        children: [
+          const SizedBox(height: 4),
+          _buildBlendedArtwork(song),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 30),
+            child: Column(
+              children: [
+                Text(
+                  song.title,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  song.artist,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.62),
+                  ),
+                ),
+                if ((song.credits ?? const []).isNotEmpty)
+                  _buildCredits(song.credits!),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            song.artist,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: Colors.white.withValues(alpha: 0.62),
-            ),
-          ),
-          if ((song.credits ?? const []).isNotEmpty)
-            _buildCredits(song.credits!),
           const SizedBox(height: 16),
         ],
       ),
@@ -408,7 +452,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     );
   }
 
-  Widget _buildLyricsView(Duration position) {
+  Widget _buildLyricsView(Duration position, SettingsProvider settings) {
     if (_lyrics.isEmpty) {
       return Center(
         key: const ValueKey('noLyrics'),
@@ -419,15 +463,23 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
       );
     }
 
+    final rowHeight = settings.lyricsRowHeight;
     final active = _activeLine(position);
-    _centerActiveLine(active);
+    _centerActiveLine(active, rowHeight);
+
+    final align = settings.lyricsAlign;
+    final alignment = switch (align) {
+      LyricsAlign.left => Alignment.centerLeft,
+      LyricsAlign.right => Alignment.centerRight,
+      LyricsAlign.center => Alignment.center,
+    };
 
     return LayoutBuilder(
       key: const ValueKey('lyricsView'),
       builder: (context, constraints) {
         final viewport =
             constraints.maxHeight.isFinite ? constraints.maxHeight : 400.0;
-        final padding = ((viewport - _rowHeight) / 2).clamp(0.0, 1000.0);
+        final padding = ((viewport - rowHeight) / 2).clamp(0.0, 1000.0);
 
         return ShaderMask(
           shaderCallback: (rect) => const LinearGradient(
@@ -454,25 +506,31 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                     .read<MyAudioHandler>()
                     .seek(_lyrics[index].timestamp),
                 child: SizedBox(
-                  height: _rowHeight,
-                  child: Center(
+                  height: rowHeight,
+                  width: double.infinity,
+                  child: Align(
+                    alignment: alignment,
                     child: AnimatedDefaultTextStyle(
                       duration: const Duration(milliseconds: 220),
-                      textAlign: TextAlign.center,
+                      textAlign: settings.lyricsTextAlign,
                       style: TextStyle(
-                        fontSize: isActive ? 21 : 16,
+                        fontSize: isActive
+                            ? settings.lyricsActiveFontSize
+                            : settings.lyricsInactiveFontSize,
                         height: 1.25,
+                        fontFamily: settings.lyricsFontFamily,
                         fontWeight:
                             isActive ? FontWeight.w700 : FontWeight.w400,
                         color: isActive
                             ? Colors.white
                             : Colors.white.withValues(alpha: 0.35),
                       ),
-                      child: Text(
-                        _lyrics[index].text,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      child: AnimatedLyric(
+                        key: ValueKey('lyric_$index'),
+                        text: _lyrics[index].text,
+                        isActive: isActive,
+                        animation: settings.lyricsAnimation,
+                        textAlign: settings.lyricsTextAlign,
                       ),
                     ),
                   ),
@@ -497,8 +555,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
   }) {
     final theme = Theme.of(context);
 
+    // Margin bawah dinaikkan supaya tombol kontrol naik dari tepi bawah.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 34),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -580,8 +639,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                       switch (repeatMode) {
                         AudioServiceRepeatMode.none =>
                           AudioServiceRepeatMode.all,
-                        AudioServiceRepeatMode.all =>
-                          AudioServiceRepeatMode.one,
+                        AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
                         _ => AudioServiceRepeatMode.none,
                       },
                     )),
@@ -719,6 +777,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
               },
             ),
             ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('Atur gaya lirik'),
+              subtitle: const Text(
+                'Font, ukuran, animasi & tata letak',
+                style: TextStyle(color: Colors.white54),
+              ),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _openLyricsSettings();
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.info_outline_rounded),
               title: const Text('Info lagu'),
               onTap: () {
@@ -825,6 +895,11 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
     );
   }
 
+  void _openLyricsSettings() {
+    context.read<SongProvider>().minimizePlayer();
+    ShellScope.pushInTab(context, const LyricsStyleScreen());
+  }
+
   void _showAddToPlaylistDialog(Song song) {
     showDialog<void>(
       context: context,
@@ -853,7 +928,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen>
                                 messenger.showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                        'Ditambahkan ke "${playlist.name}"'),
+                                        'Ditambahkan ke \"${playlist.name}\"'),
                                   ),
                                 );
                               } on ApiException catch (e) {

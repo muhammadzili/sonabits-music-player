@@ -9,8 +9,10 @@ import '../providers/download_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/song_provider.dart';
 import '../services/audio_handler.dart';
+import '../widgets/sonabits_logo.dart';
 import '../widgets/update_dialog.dart';
 import 'about_screen.dart';
+import 'lyrics_style_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -20,7 +22,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _dataSaver = false;
   bool _shuffle = false;
   AudioServiceRepeatMode _repeatMode = AudioServiceRepeatMode.none;
 
@@ -37,7 +38,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _dataSaver = prefs.getBool('dataSaver') ?? false;
       _shuffle = prefs.getBool('shuffleMode') ?? false;
       _repeatMode = switch (prefs.getString('repeatMode') ?? 'none') {
         'one' => AudioServiceRepeatMode.one,
@@ -62,137 +62,178 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
+          _header(theme, settings),
+          const SizedBox(height: 20),
+
           _section(theme, 'Tampilan'),
-          ListTile(
-            leading: const Icon(Icons.brightness_6_rounded),
-            title: const Text('Tema aplikasi'),
-            subtitle: Text('Saat ini: ${settings.themeLabel}'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _showThemeDialog,
-          ),
-          ListTile(
-            leading: const Icon(Icons.auto_awesome_rounded),
-            title: const Text('Buka lirik otomatis'),
-            subtitle: const Text('Langsung tampilkan lirik saat pemutar dibuka'),
-            trailing: Switch(
-              value: settings.autoLyrics,
-              onChanged: settings.setAutoLyrics,
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.brightness_6_rounded,
+              title: 'Tema aplikasi',
+              subtitle: 'Saat ini: ${settings.themeLabel}',
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _showThemeDialog,
             ),
-            onTap: () => settings.setAutoLyrics(!settings.autoLyrics),
-          ),
-          const Divider(height: 24),
+            _tile(
+              theme: theme,
+              icon: Icons.auto_awesome_rounded,
+              title: 'Buka lirik otomatis',
+              subtitle: 'Langsung tampilkan lirik saat pemutar dibuka',
+              trailing: Switch(
+                value: settings.autoLyrics,
+                onChanged: settings.setAutoLyrics,
+              ),
+              onTap: () => settings.setAutoLyrics(!settings.autoLyrics),
+            ),
+          ]),
+          const SizedBox(height: 18),
+
+          _section(theme, 'Lirik'),
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.format_size_rounded,
+              title: 'Gaya lirik',
+              subtitle: '${settings.lyricsFontLabel} · '
+                  '${(settings.lyricsFontScale * 100).round()}% · '
+                  '${settings.lyricsAnimationLabel}',
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LyricsStyleScreen()),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 18),
 
           _section(theme, 'Playback'),
-          SwitchListTile(
-            title: const Text('Mode Acak (Shuffle)'),
-            subtitle: const Text('Putar lagu dalam urutan acak'),
-            value: _shuffle,
-            onChanged: (value) async {
-              setState(() => _shuffle = value);
-              await _audioHandler.setShuffleMode(
-                value
-                    ? AudioServiceShuffleMode.all
-                    : AudioServiceShuffleMode.none,
-              );
-            },
-            secondary: const Icon(Icons.shuffle_rounded),
-          ),
-          ListTile(
-            leading: const Icon(Icons.repeat_rounded),
-            title: const Text('Mode Ulang (Repeat)'),
-            subtitle: Text('Saat ini: $_repeatText'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _showRepeatModeDialog,
-          ),
-          SwitchListTile(
-            title: const Text('Getaran tombol'),
-            subtitle: const Text('Umpan balik getar saat menekan kontrol pemutar'),
-            value: settings.haptics,
-            onChanged: settings.setHaptics,
-            secondary: const Icon(Icons.vibration_rounded),
-          ),
-          const Divider(height: 24),
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.shuffle_rounded,
+              title: 'Mode Acak (Shuffle)',
+              subtitle: 'Putar lagu dalam urutan acak',
+              trailing: Switch(
+                value: _shuffle,
+                onChanged: (value) async {
+                  setState(() => _shuffle = value);
+                  await _audioHandler.setShuffleMode(
+                    value
+                        ? AudioServiceShuffleMode.all
+                        : AudioServiceShuffleMode.none,
+                  );
+                },
+              ),
+              onTap: () async {
+                final value = !_shuffle;
+                setState(() => _shuffle = value);
+                await _audioHandler.setShuffleMode(
+                  value
+                      ? AudioServiceShuffleMode.all
+                      : AudioServiceShuffleMode.none,
+                );
+              },
+            ),
+            _tile(
+              theme: theme,
+              icon: Icons.repeat_rounded,
+              title: 'Mode Ulang (Repeat)',
+              subtitle: 'Saat ini: $_repeatText',
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _showRepeatModeDialog,
+            ),
+            _tile(
+              theme: theme,
+              icon: Icons.vibration_rounded,
+              title: 'Getaran tombol',
+              subtitle: 'Umpan balik getar saat menekan kontrol pemutar',
+              trailing: Switch(
+                value: settings.haptics,
+                onChanged: settings.setHaptics,
+              ),
+              onTap: () => settings.setHaptics(!settings.haptics),
+            ),
+          ]),
+          const SizedBox(height: 18),
 
           _section(theme, 'Kualitas Audio'),
-          SwitchListTile(
-            title: const Text('Data Saver'),
-            subtitle: const Text('Streaming 96 kbps, lebih hemat kuota'),
-            value: _dataSaver,
-            onChanged: (value) async {
-              setState(() => _dataSaver = value);
-              await context.read<SongProvider>().setDataSaver(value);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      value
-                          ? 'Data Saver aktif. Stream pindah ke 96 kbps.'
-                          : 'Data Saver nonaktif. Stream kembali ke 192 kbps.',
-                    ),
-                  ),
-                );
-              }
-            },
-            secondary: const Icon(Icons.signal_cellular_alt_rounded),
-          ),
-          const Divider(height: 24),
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.high_quality_rounded,
+              title: 'Kualitas streaming',
+              subtitle:
+                  '${settings.audioQualityLabel} · ${settings.audioQualityDetail}',
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _showQualityDialog,
+            ),
+          ]),
+          const SizedBox(height: 18),
 
           _section(theme, 'Penyimpanan'),
-          ListTile(
-            leading: const Icon(Icons.download_done_rounded),
-            title: const Text('Lagu terunduh'),
-            subtitle: Text(
-              downloads.isEmpty
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.download_done_rounded,
+              title: 'Lagu terunduh',
+              subtitle: downloads.isEmpty
                   ? 'Belum ada lagu offline'
                   : '${downloads.length} lagu tersimpan di perangkat',
+              trailing: downloads.isEmpty
+                  ? null
+                  : TextButton(
+                      onPressed: _confirmClearDownloads,
+                      child: const Text('Hapus'),
+                    ),
             ),
-            trailing: downloads.isEmpty
-                ? null
-                : TextButton(
-                    onPressed: _confirmClearDownloads,
-                    child: const Text('Hapus'),
-                  ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.cleaning_services_rounded),
-            title: const Text('Bersihkan cache gambar'),
-            subtitle: const Text('Buang sampul yang tersimpan sementara'),
-            onTap: _clearImageCache,
-          ),
-          const Divider(height: 24),
+            _tile(
+              theme: theme,
+              icon: Icons.cleaning_services_rounded,
+              title: 'Bersihkan cache gambar',
+              subtitle: 'Buang sampul yang tersimpan sementara',
+              onTap: _clearImageCache,
+            ),
+          ]),
+          const SizedBox(height: 18),
 
           _section(theme, 'Aplikasi'),
-          ListTile(
-            leading: const Icon(Icons.system_update_rounded),
-            title: const Text('Cek pembaruan'),
-            subtitle: Text('Versi terpasang ${AppConfig.versionName} '
-                '(${AppConfig.versionCode})'),
-            onTap: _checkUpdate,
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline_rounded),
-            title: const Text('Tentang Sonabits'),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AboutScreen()),
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.system_update_rounded,
+              title: 'Cek pembaruan',
+              subtitle: 'Versi terpasang ${AppConfig.versionName} '
+                  '(${AppConfig.versionCode})',
+              onTap: _checkUpdate,
             ),
-          ),
-          const Divider(height: 24),
+            _tile(
+              theme: theme,
+              icon: Icons.info_outline_rounded,
+              title: 'Tentang Sonabits',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 18),
 
           _section(theme, 'Lainnya'),
-          ListTile(
-            leading: Icon(Icons.restart_alt_rounded,
-                color: theme.colorScheme.error),
-            title: Text(
-              'Reset pengaturan',
-              style: TextStyle(color: theme.colorScheme.error),
+          _card(theme, [
+            _tile(
+              theme: theme,
+              icon: Icons.restart_alt_rounded,
+              iconColor: theme.colorScheme.error,
+              title: 'Reset pengaturan',
+              titleColor: theme.colorScheme.error,
+              subtitle: 'Balikin tampilan & playback ke default',
+              onTap: _confirmReset,
             ),
-            subtitle: const Text('Balikin tampilan & playback ke default'),
-            onTap: _confirmReset,
-          ),
-          const SizedBox(height: 12),
+          ]),
+          const SizedBox(height: 20),
           Center(
             child: Text(
               'Sonabits ${AppConfig.versionName} · dibuat oleh Muhammad Zili',
@@ -206,16 +247,113 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _section(ThemeData theme, String title) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(
-        title,
-        style: theme.textTheme.titleMedium?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.bold,
+  Widget _header(ThemeData theme, SettingsProvider settings) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            theme.colorScheme.primary.withValues(alpha: 0.18),
+            theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+          ],
         ),
       ),
+      child: Row(
+        children: [
+          const SonabitsLogo(size: 44, inContainer: true),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Sonabits',
+                  style: theme.textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Versi ${AppConfig.versionName} · '
+                  '${settings.audioQualityLabel} audio',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(ThemeData theme, String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+      child: Text(
+        title.toUpperCase(),
+        style: TextStyle(
+          fontSize: 11,
+          letterSpacing: 1.2,
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.primary,
+        ),
+      ),
+    );
+  }
+
+  Widget _card(ThemeData theme, List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+
+  Widget _tile({
+    required ThemeData theme,
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    Color? iconColor,
+    Color? titleColor,
+  }) {
+    final tint = iconColor ?? theme.colorScheme.primary;
+    return ListTile(
+      onTap: onTap,
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 20, color: tint),
+      ),
+      title: Text(
+        title,
+        style: theme.textTheme.bodyLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: titleColor,
+        ),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+      trailing: trailing,
     );
   }
 
@@ -260,6 +398,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+
+  Future<void> _showQualityDialog() async {
+    final settings = context.read<SettingsProvider>();
+    final songProvider = context.read<SongProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kualitas streaming'),
+        contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: AudioQuality.values.map((quality) {
+            return RadioListTile<AudioQuality>(
+              value: quality,
+              groupValue: settings.audioQuality,
+              title: Text(_qualityLabel(quality)),
+              subtitle: Text(_qualityDetail(quality)),
+              onChanged: (value) async {
+                Navigator.pop(ctx);
+                if (value == null) return;
+                await settings.setAudioQuality(value);
+                await songProvider.setDataSaver(
+                  value == AudioQuality.dataSaver,
+                );
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Kualitas: ${_qualityLabel(value)} · '
+                      '${_qualityDetail(value)}',
+                    ),
+                  ),
+                );
+              },
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  String _qualityLabel(AudioQuality quality) => switch (quality) {
+        AudioQuality.dataSaver => 'Hemat data',
+        AudioQuality.high => 'Tinggi',
+        AudioQuality.lossless => 'Lossless / Hi-Res',
+      };
+
+  String _qualityDetail(AudioQuality quality) => switch (quality) {
+        AudioQuality.dataSaver => '96 kbps · paling hemat kuota',
+        AudioQuality.high => '192 kbps · direkomendasikan',
+        AudioQuality.lossless =>
+          'Bitrate maksimum yang tersedia di server (192 kbps)',
+      };
 
   void _showRepeatModeDialog() {
     showDialog<void>(
@@ -366,16 +558,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await showUpdateSheet(context, info);
   }
 
-
-
   Future<void> _confirmReset() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset pengaturan?'),
         content: const Text(
-          'Tema, lirik otomatis, dan getaran balik ke default. Unduhan dan '
-          'playlist tidak terhapus.',
+          'Tema, lirik otomatis, gaya lirik, kualitas audio, dan getaran '
+          'balik ke default. Unduhan dan playlist tidak terhapus.',
         ),
         actions: [
           TextButton(
@@ -391,6 +581,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (ok != true || !mounted) return;
     await context.read<SettingsProvider>().reset();
+    await context.read<SongProvider>().setDataSaver(false);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Pengaturan dibalikin ke default.')),
